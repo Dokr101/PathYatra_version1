@@ -4,7 +4,6 @@ import './lib/observability.js'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Prisma } from '@prisma/client'
 import cors from 'cors'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
@@ -13,11 +12,13 @@ import { env } from './lib/env.js'
 import { logger } from './lib/logger.js'
 import { prisma } from './lib/prisma.js'
 import { errorHandler, notFoundHandler } from './lib/api-error.js'
+import { installDecimalJson } from './lib/decimal-json.js'
 import { flushErrorReporting } from './lib/observability.js'
 import { requireTrustedOrigin } from './lib/csrf.js'
 import { authRouter } from './routes/auth.js'
 import { destinationsRouter } from './routes/destinations.js'
 import { favoritesRouter } from './routes/favorites.js'
+import { geoRouter } from './routes/geo.js'
 import { itinerariesRouter } from './routes/itineraries.js'
 import { reviewsRouter } from './routes/reviews.js'
 import { adminRouter } from './routes/admin/index.js'
@@ -30,9 +31,7 @@ const app = express()
  * to a number at the JSON boundary. Values are 2-decimal money, far inside
  * Number.MAX_SAFE_INTEGER, so nothing is lost here.
  */
-app.set('json replacer', (_key: string, value: unknown) =>
-  Prisma.Decimal.isDecimal(value) ? (value as Prisma.Decimal).toNumber() : value,
-)
+installDecimalJson()
 
 /*
  * Must be set before anything reads req.ip or req.protocol — the rate limiters,
@@ -135,6 +134,8 @@ app.use('/api/auth', authRouter)
 app.use('/api/destinations', destinationsRouter)
 app.use('/api/itineraries', itinerariesRouter)
 app.use('/api/favorites', favoritesRouter)
+// Public, GET-only reverse geocoding proxy; inherits the /api rate limiter.
+app.use('/api/geo', geoRouter)
 // Mounted at /api because it serves both /destinations/:slug/reviews and /reviews.
 app.use('/api', reviewsRouter)
 

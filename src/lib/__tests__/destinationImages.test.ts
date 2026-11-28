@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { categoryPhoto, destinationPhoto, hasDestinationPhoto, heroPhoto } from '../../data/destinationImages'
+import {
+  categoryPhoto,
+  destinationPhoto,
+  editorialHeroPhoto,
+  hasDestinationPhoto,
+  heroPhoto,
+} from '../../data/destinationImages'
 
 /** `'/…/pokhara-480.jpg 480w, …'` → [480, 960, 1600] */
 function descriptors(srcset: string): number[] {
@@ -28,6 +34,12 @@ describe('destination photos', () => {
     await expect(categoryPhoto('lakes')).resolves.toMatchObject({ width: 1600 })
   })
 
+  it('keeps the adventure showcase off the hero photograph', async () => {
+    const photo = await categoryPhoto('adventure')
+    expect(photo?.src).toMatch(/annapurna-circuit-1200\.jpg/)
+    expect(heroPhoto?.src).toMatch(/everest-base-camp-1600\.jpg/)
+  })
+
   it('returns undefined for a slug without a photo', async () => {
     await expect(destinationPhoto('not-a-destination')).resolves.toBeUndefined()
     expect(hasDestinationPhoto('not-a-destination')).toBe(false)
@@ -39,5 +51,12 @@ describe('destination photos', () => {
     expect(heroPhoto?.webp).toMatch(/everest-base-camp-1600\.webp/)
     expect(heroPhoto).toMatchObject({ width: 1600, height: 900 })
     expect(descriptors(heroPhoto?.webpSrcset ?? '')).toEqual([480, 960, 1600])
+  })
+
+  it('keeps the editorial hero portrait eager with its manifest size', () => {
+    expect(editorialHeroPhoto?.src).toMatch(/ghandruk-1080\.jpg/)
+    expect(editorialHeroPhoto?.webp).toMatch(/ghandruk-1080\.webp/)
+    expect(editorialHeroPhoto).toMatchObject({ width: 1080, height: 1350 })
+    expect(descriptors(editorialHeroPhoto?.webpSrcset ?? '')).toEqual([480, 960, 1080])
   })
 })

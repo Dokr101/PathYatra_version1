@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, BookOpen, LifeBuoy, Mail, Phone, ShieldCheck } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { FAQS } from '../data/content'
 import { Pill } from '../components/ui'
 
@@ -37,6 +38,15 @@ const SOURCES = [
 ]
 
 export function Help() {
+  const { user } = useAuth()
+  const quickLinks = [
+    { label: 'Browse and compare destinations', to: '/explore' },
+    ...(user ? [{ label: 'Price a trip in the budget planner', to: '/budget' }] : []),
+    { label: 'Generate a day-by-day plan', to: '/plan' },
+    { label: 'Open the interactive map', to: '/map' },
+    { label: 'Read or write a review', to: '/reviews' },
+  ]
+
   return (
     <div className="container-page py-10">
       <div className="max-w-3xl">
@@ -145,13 +155,7 @@ export function Help() {
               <BookOpen size={16} /> Getting started
             </h2>
             <div className="mt-3 space-y-2 text-[11px]">
-              {[
-                { label: 'Browse and compare destinations', to: '/explore' },
-                { label: 'Price a trip in the budget planner', to: '/budget' },
-                { label: 'Generate a day-by-day plan', to: '/plan' },
-                { label: 'Open the interactive map', to: '/map' },
-                { label: 'Read or write a review', to: '/reviews' },
-              ].map((link) => (
+              {quickLinks.map((link) => (
                 <Link key={link.label} to={link.to} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-ink-soft transition hover:bg-paper-2 hover:text-ink">
                   {link.label}
                   <ArrowRight size={12} />

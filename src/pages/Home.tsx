@@ -1,61 +1,70 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowDown,
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
+  Compass,
   Map as MapIcon,
   Route,
   Search,
-  Sparkles,
   Wallet,
 } from 'lucide-react'
-import { DESTINATIONS, POPULAR_SLUGS, destinationsInSeason, getDestination } from '../data/destinations'
-import { categoryPhoto, heroPhoto, type DestinationPhoto } from '../data/destinationImages'
+import {
+  FEATURED_SLUGS,
+  destinationsInSeasonFromList,
+  usePublicDestinations,
+} from '../lib/publicDestinations'
+import { categoryPhoto, editorialHeroPhoto, type DestinationPhoto } from '../data/destinationImages'
 import { CATEGORIES, MONTHS, SEASONS } from '../data/taxonomy'
+import { useAuth } from '../context/AuthContext'
 import { DestinationCard } from '../components/DestinationCard'
 import { LandingHeader } from '../components/LandingHeader'
 import { MapView } from '../components/MapViewLazy'
 import { staggerDelay, useRevealOnScroll } from '../lib/motion'
+import { cx } from '../lib/format'
 import { SectionHeading } from '../components/ui'
+import type { Category } from '../types'
 
-const POPULAR = POPULAR_SLUGS.map(getDestination).filter(Boolean) as NonNullable<
-  ReturnType<typeof getDestination>
->[]
-
-const SIGNATURES = [
+/** Three quiet architectural principles — strictly honest, monochrome + navy accent. */
+const PRINCIPLES = [
   {
+    number: '01',
     icon: Route,
-    title: 'Yatra Intelligence',
-    copy: 'Season, terrain, altitude, permits and budget, weighed into three honest routes.',
+    title: 'Season-first routing',
+    copy: 'Every itinerary weighs weather windows, terrain and travel pace into three honest route options.',
   },
   {
-    icon: Sparkles,
-    title: 'Discover the Undiscovered',
-    copy: 'The valleys and lakes guidebooks skip, with the context to visit them well.',
+    number: '02',
+    icon: Compass,
+    title: 'Beyond the trunk trail',
+    copy: 'Quiet valleys and high lakes presented alongside practical access notes and permit essentials.',
   },
   {
+    number: '03',
     icon: CalendarDays,
-    title: 'My Yatra Companion',
-    copy: 'Day plans, packing lists and costs that stay useful after you land.',
+    title: 'Carried into the trip',
+    copy: 'Keep day schedules, packing checklists and place notes together in My Yatra once you sign in.',
   },
 ]
 
-/** How far the hero photograph travels per unit of page scroll. */
-const HERO_PARALLAX = 0.18
-
 export function Home() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [query, setQuery] = useState('')
   const [showScrollHint, setShowScrollHint] = useState(true)
   const [categoryImages, setCategoryImages] = useState<Record<string, DestinationPhoto>>({})
+  const [activeCategory, setActiveCategory] = useState<Category>(CATEGORIES[0].id)
   const reveal = useRevealOnScroll<HTMLElement>()
-  const heroPhotoRef = useRef<HTMLImageElement | null>(null)
-  const heroCopyRef = useRef<HTMLDivElement | null>(null)
+  const { destinations } = usePublicDestinations()
 
-  // Category cards use the same lazy photo chunk as destination cards, so the
-  // URL map is fetched once after the first paint instead of at module load.
+  const curated = FEATURED_SLUGS.map((slug) => destinations.find((d) => d.slug === slug)).filter(
+    (d): d is NonNullable<typeof d> => Boolean(d),
+  )
+  const featured = (curated.length > 0 ? curated : destinations).slice(0, 3)
+
+  // Category cards use the same lazy photo chunk as destination cards.
   useEffect(() => {
     let active = true
     Promise.all(CATEGORIES.map(async (category) => [category.id, await categoryPhoto(category.id)] as const)).then(
@@ -71,65 +80,22 @@ export function Home() {
     }
   }, [])
 
+  useEffect(() => {
+    const onScroll = () => setShowScrollHint(window.scrollY <= 48)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
   const month = new Date().getMonth() + 1
   const season = SEASONS.find((item) => item.months.includes(month)) ?? SEASONS[3]
-  const seasonal = destinationsInSeason(month).slice(0, 3)
+  const seasonal = destinationsInSeasonFromList(destinations, month).slice(0, 3)
 
-  /**
-   * One scroll listener for the hero: it keeps the scroll hint in sync, drifts
-   * the photograph slower than the page and fades the copy out as it leaves.
-   * Simplified to nothing below 768px and for reduced-motion users.
-   */
-  useEffect(() => {
-    let frame = 0
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-    const reset = () => {
-      if (heroPhotoRef.current) heroPhotoRef.current.style.transform = ''
-      if (heroCopyRef.current) {
-        heroCopyRef.current.style.opacity = ''
-        heroCopyRef.current.style.transform = ''
-      }
-    }
-
-    const update = () => {
-      frame = 0
-      const y = window.scrollY
-      setShowScrollHint(y <= 48)
-
-      if (reducedMotion || window.innerWidth < 768) {
-        reset()
-        return
-      }
-
-      const viewport = window.innerHeight || 1
-      const progress = Math.min(y / viewport, 1)
-
-      if (heroPhotoRef.current) {
-        // Slight scale keeps the frame full while the photo drifts down.
-        heroPhotoRef.current.style.transform = `translate3d(0, ${(progress * viewport * HERO_PARALLAX).toFixed(
-          1,
-        )}px, 0) scale(1.06)`
-      }
-      if (heroCopyRef.current) {
-        heroCopyRef.current.style.opacity = `${Math.max(0, 1 - progress * 1.6).toFixed(3)}`
-        heroCopyRef.current.style.transform = `translate3d(0, ${(progress * -24).toFixed(1)}px, 0)`
-      }
-    }
-
-    const onScroll = () => {
-      if (!frame) frame = window.requestAnimationFrame(update)
-    }
-
-    update()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll)
-    return () => {
-      window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
-      if (frame) window.cancelAnimationFrame(frame)
-    }
-  }, [])
+  // The landscape showcase reads from the same live catalogue as the index, so
+  // counts and the preview never disagree with /explore.
+  const activeCategoryData = CATEGORIES.find((item) => item.id === activeCategory) ?? CATEGORIES[0]
+  const activePhoto = categoryImages[activeCategory]
+  const activeCount = destinations.filter((d) => d.category === activeCategory).length
 
   const search = (event: React.FormEvent) => {
     event.preventDefault()
@@ -137,185 +103,239 @@ export function Home() {
   }
 
   return (
-    <div>
+    <div className="bg-paper">
       <LandingHeader />
 
-      {/* 1. Hero */}
-      <section className="home-hero relative overflow-hidden bg-ink text-white">
-        {heroPhoto ? (
-          <picture className="contents">
-            <source srcSet={heroPhoto.webpSrcset} sizes="100vw" type="image/webp" />
-            <img
-              ref={heroPhotoRef}
-              src={heroPhoto.src}
-              srcSet={heroPhoto.srcset}
-              sizes="100vw"
-              width={heroPhoto.width}
-              height={heroPhoto.height}
-              alt="Sunrise over the high Himalaya"
-              fetchPriority="high"
-              className="absolute inset-0 h-full w-full object-cover object-[58%_center] will-change-transform max-sm:object-[62%_center]"
-            />
-          </picture>
-        ) : null}
-        <div className="absolute inset-0 bg-gradient-to-r from-ink/95 via-ink/70 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink/75 via-transparent to-ink/25" />
+      {/* ── 1. Editorial Split Gallery Hero (locked to 100svh) ──────────── */}
+      <section className="home-hero relative overflow-hidden bg-paper text-ink">
+        {/* Whisper-subtle sunrise warmth behind the framed Himalayan portrait */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_50%_60%_at_78%_48%,rgba(247,168,35,0.07),transparent)]"
+        />
 
         <div className="home-hero-inner container-page relative flex h-full min-h-0 flex-col pt-[72px]">
-          <div ref={heroCopyRef} className="home-hero-content flex min-h-0 flex-1 items-center overflow-hidden py-6 sm:py-8">
-            <div className="hero-entrance hero-text-shadow w-full max-w-[550px] min-h-0">
-              <h1 className="hero-title font-display text-[clamp(2.65rem,6.8vw,4.5rem)] leading-[0.98] tracking-[-0.035em] text-white max-[360px]:text-[2.4rem]">
-                Find your way
-                <br />
-                through <span className="text-paper">Nepal.</span>
-              </h1>
+          <div className="home-hero-content flex min-h-0 flex-1 items-center overflow-hidden py-6 lg:py-8">
+            <div className="grid w-full min-h-0 items-center gap-6 sm:gap-8 lg:grid-cols-12 lg:gap-12 xl:gap-16">
+              {/* Left track — calm optical hierarchy */}
+              <div className="hero-entrance min-w-0 lg:col-span-6">
+                <h1 className="hero-title font-display text-[clamp(2.55rem,5.4vw,4.5rem)] leading-[0.96] tracking-[-0.035em] text-ink">
+                  Let the path
+                  <br />
+                  find <em className="italic text-accent">you.</em>
+                </h1>
 
-              <p className="hero-description mt-5 max-w-[430px] text-sm leading-[1.7] text-white/85 sm:mt-6 sm:text-base">
-                Plan a journey that fits your season, budget and pace.
-              </p>
+                <div className="mt-5 h-[2px] w-10 rounded-full bg-gold" aria-hidden="true" />
 
-              <div className="hero-actions mt-6 flex flex-wrap items-center gap-3 max-[420px]:flex-col max-[420px]:items-stretch sm:mt-7">
-                <Link
-                  to="/plan"
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-paper px-6 py-3 text-sm font-medium text-accent shadow-[0_10px_30px_-18px_rgba(0,0,0,0.85)] transition duration-200 hover:-translate-y-0.5 hover:bg-white"
-                >
-                  Plan your journey <ArrowRight size={16} />
-                </Link>
+                <p className="hero-description mt-5 max-w-[38ch] text-base leading-[1.65] text-ink-soft">
+                  Seasons, terrain and honest routes across all seven provinces.
+                </p>
+
+                <form onSubmit={search} className="hero-search mt-7 w-full max-w-[460px]">
+                  <div className="flex items-center gap-2 rounded-2xl border border-line bg-white p-1.5 pl-4 shadow-[0_14px_34px_-18px_rgba(17,19,24,0.16)] transition duration-200 focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/10">
+                    <Search size={17} className="shrink-0 text-ink-mute" />
+                    <input
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Where would you wander?"
+                      aria-label="Search destinations, regions, or experiences"
+                      className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-ink outline-none placeholder:text-ink-mute"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl bg-accent px-5 py-2.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-accent-strong"
+                    >
+                      Search
+                    </button>
+                  </div>
+                </form>
+
+                <div className="hero-actions mt-5">
+                  <Link
+                    to="/plan"
+                    className="group inline-flex items-center gap-2 text-sm font-medium text-ink-soft transition-colors hover:text-accent"
+                  >
+                    Or build a day-by-day route
+                    <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" />
+                  </Link>
+                </div>
               </div>
 
-              <form onSubmit={search} className="hero-search mt-6 w-full max-w-[470px] sm:mt-7">
-                <div className="flex items-center gap-2 rounded-[15px] border border-white/55 bg-paper p-1.5 pl-4 shadow-[0_14px_36px_-20px_rgba(0,0,0,0.7)] transition duration-200 focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/20">
-                  <Search size={17} className="shrink-0 text-ink/60" />
-                  <input
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search destinations, regions, or experiences..."
-                    aria-label="Search destinations, regions, or experiences"
-                    className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-ink outline-none placeholder:text-ink-mute"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[10px] bg-accent px-4 py-2.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-accent-strong"
-                  >
-                    Search
-                  </button>
-                </div>
-                <p className="hero-popular mt-2.5 flex flex-wrap items-center gap-1.5 pl-1 text-[11px] text-white/85">
-                  <span className="mr-0.5 text-white/70">Popular:</span>
-                  {['Pokhara', 'Mustang', 'Rara Lake', 'Chitwan'].map((destination) => (
-                    <Link
-                      key={destination}
-                      to={`/explore?q=${encodeURIComponent(destination)}`}
-                      className="inline-flex min-h-[36px] items-center rounded-full border border-white/25 bg-white/10 px-3 transition-colors hover:border-white/60 hover:bg-white/20"
-                    >
-                      {destination}
-                    </Link>
-                  ))}
-                </p>
-              </form>
+              {/* Right track — double-matted framed photograph (no text scrims) */}
+              <div className="hero-frame-wrap flex min-h-0 flex-col items-center lg:col-span-6 lg:items-end">
+                <Link
+                  to="/explore/ghandruk"
+                  className="group block w-full max-w-[460px] rounded-[26px] border border-line bg-paper-2/90 p-2.5 shadow-[0_24px_56px_-28px_rgba(17,19,24,0.28)] transition duration-300 hover:-translate-y-0.5 hover:shadow-lift"
+                >
+                  <div className="hero-frame editorial-photo-frame relative w-full overflow-hidden rounded-[18px] bg-paper-3">
+                    {editorialHeroPhoto ? (
+                      <picture className="contents">
+                        <source
+                          srcSet={editorialHeroPhoto.webpSrcset}
+                          sizes="(max-width: 1023px) 92vw, 440px"
+                          type="image/webp"
+                        />
+                        <img
+                          src={editorialHeroPhoto.src}
+                          srcSet={editorialHeroPhoto.srcset}
+                          sizes="(max-width: 1023px) 92vw, 440px"
+                          width={editorialHeroPhoto.width}
+                          height={editorialHeroPhoto.height}
+                          alt="Stone village trail in Ghandruk leading toward sunlit Annapurna peaks"
+                          fetchPriority="high"
+                          className="editorial-photo motion-image h-full w-full object-cover object-[50%_38%] group-hover:scale-[1.02]"
+                        />
+                      </picture>
+                    ) : null}
+                  </div>
+                  <div className="hero-frame-caption flex items-center justify-between px-2 pt-2.5 pb-0.5 text-[11px] text-ink-mute">
+                    <span className="font-medium text-ink-soft">Ghandruk · Annapurna foothills</span>
+                    <span className="tracking-[0.06em]">Kaski · 1,940 m</span>
+                  </div>
+                </Link>
+              </div>
             </div>
           </div>
 
-          <p className="hero-stats w-full max-w-[550px] shrink-0 border-t border-white/25 py-4 text-[11px] tracking-[0.04em] text-white/85">
-            <span className="text-white">{DESTINATIONS.length}+</span> destinations ·{' '}
-            <span className="text-white">7</span> provinces
-          </p>
-
           <a
-            href="#popular"
+            href="#featured"
             onClick={(event) => {
               event.preventDefault()
-              document.getElementById('popular')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              document.getElementById('featured')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
             }}
-            aria-label="Scroll to explore popular destinations"
+            aria-label="Scroll to explore selected destinations"
             aria-hidden={!showScrollHint}
             tabIndex={showScrollHint ? 0 : -1}
-            className={`hero-scroll flex shrink-0 flex-col items-center gap-1.5 self-center py-2 text-white/90 transition-[opacity,color] duration-200 hover:text-white ${
+            className={`hero-scroll inline-flex shrink-0 items-center gap-2 self-center py-3 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-mute transition-opacity duration-200 hover:text-ink ${
               showScrollHint ? 'opacity-100' : 'pointer-events-none opacity-0'
             }`}
           >
-            <span className="scroll-hint flex h-7 w-7 items-center justify-center rounded-full border border-white/40 bg-ink/70">
-              <ArrowDown size={13} />
-            </span>
-            <span className="rounded-full border border-white/25 bg-ink/75 px-2.5 py-1 text-[11px] uppercase tracking-[0.08em] text-white backdrop-blur-sm">
-              Scroll to explore
-            </span>
+            <ArrowDown size={13} className="scroll-hint text-accent" />
+            <span>Scroll</span>
           </a>
         </div>
       </section>
 
-      {/* 2. Popular destinations */}
-      <section id="popular" ref={reveal} className="reveal container-page pt-16 sm:pt-20">
+      {/* ── 2. Curated Places (3-up editorial showcase — not an 8-card wall) ─ */}
+      <section id="featured" ref={reveal} className="reveal container-page pt-16 sm:pt-24">
         <SectionHeading
-          title="Popular destinations"
+          title="Worth setting out for"
           action={
             <Link to="/explore" className="btn-ghost">
               All destinations <ArrowUpRight size={15} />
             </Link>
           }
         />
-        <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:mt-8 lg:grid-cols-4 xl:gap-5">
-          {POPULAR.map((destination, index) => (
+        <div className="mt-8 grid gap-6 md:grid-cols-3">
+          {featured.map((destination, index) => (
             <div
               key={destination.slug}
               className="stagger-item [&>article]:h-full"
               style={{ '--stagger': `${staggerDelay(index)}ms` } as React.CSSProperties}
             >
-              <DestinationCard destination={destination} />
+              <DestinationCard destination={destination} variant="editorial" />
             </div>
           ))}
         </div>
       </section>
 
-      {/* 3. Categories */}
-      <section ref={reveal} className="reveal container-page pt-20">
-        <SectionHeading title="Explore by category" />
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {CATEGORIES.map((category, index) => {
-            const count = DESTINATIONS.filter((d) => d.category === category.id).length
-            return (
-              <div
-                key={category.id}
-                className="stagger-item"
-                style={{ '--stagger': `${staggerDelay(index)}ms` } as React.CSSProperties}
-              >
-                <Link
-                  to={`/explore?category=${category.id}`}
-                  className="group relative block overflow-hidden rounded-2xl border border-line"
-                >
-                  <picture className="contents">
-                    <source
-                      srcSet={categoryImages[category.id]?.webpSrcset}
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                      type="image/webp"
-                    />
-                    <img
-                      src={categoryImages[category.id]?.src}
-                      srcSet={categoryImages[category.id]?.srcset}
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                      alt={category.label}
-                      loading="lazy"
-                      decoding="async"
-                      className="motion-image h-56 w-full object-cover group-hover:scale-[1.02]"
-                    />
-                  </picture>
-                  <div className="absolute inset-0 bg-gradient-to-t from-ink/85 via-ink/25 to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-4 text-paper">
-                    <p className="text-[11px] uppercase tracking-[0.08em] text-paper/60">{count} destinations</p>
-                    <h3 className="mt-1 font-display text-xl leading-tight">{category.label}</h3>
-                    <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-paper">
-                      Browse <ArrowUpRight size={12} />
-                    </span>
+      {/* ── 3. Explore by landscape — typographic index + one framed photograph
+             (deliberately not a second photo-card grid after section 2) ─────── */}
+      <section ref={reveal} className="reveal container-page pt-16 sm:pt-20">
+        <SectionHeading title="Explore by landscape" />
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_1.05fr] lg:gap-12">
+          <ul className="divide-y divide-line border-y border-line">
+            {CATEGORIES.map((category, index) => {
+              const active = category.id === activeCategory
+              const count = destinations.filter((d) => d.category === category.id).length
+              return (
+                <li key={category.id}>
+                  <div className="flex items-start gap-4 py-4">
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActiveCategory(category.id)}
+                      onMouseEnter={() => setActiveCategory(category.id)}
+                      onFocus={() => setActiveCategory(category.id)}
+                      className="group min-w-0 flex-1 text-left"
+                    >
+                      <span className="flex items-baseline gap-3">
+                        <span
+                          className={cx(
+                            'text-[11px] font-semibold tracking-[0.12em] transition-colors',
+                            active ? 'text-accent' : 'text-ink-mute',
+                          )}
+                        >
+                          {String(index + 1).padStart(2, '0')}
+                        </span>
+                        <span
+                          className={cx(
+                            'font-display text-xl leading-tight transition-colors sm:text-2xl',
+                            active ? 'text-accent' : 'text-ink group-hover:text-accent',
+                          )}
+                        >
+                          {category.label}
+                        </span>
+                      </span>
+                      <span className="mt-1.5 block pl-8 text-sm leading-relaxed text-ink-soft">
+                        {category.blurb}
+                      </span>
+                      <span className="mt-1 block pl-8 text-[11px] font-medium uppercase tracking-[0.08em] text-ink-mute">
+                        {count} {count === 1 ? 'destination' : 'destinations'}
+                      </span>
+                    </button>
+                    <Link
+                      to={`/explore?category=${category.id}`}
+                      aria-label={`Browse ${category.label}`}
+                      className={cx(
+                        'motion-icon mt-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors',
+                        active
+                          ? 'border-accent text-accent'
+                          : 'border-line text-ink-mute hover:border-ink/30 hover:text-ink',
+                      )}
+                    >
+                      <ArrowUpRight size={15} />
+                    </Link>
                   </div>
-                </Link>
+                </li>
+              )
+            })}
+          </ul>
+
+          <div className="lg:sticky lg:top-24 lg:self-start">
+            <div className="rounded-[26px] border border-line bg-paper-2/90 p-2.5 shadow-[0_24px_56px_-30px_rgba(17,19,24,0.24)]">
+              <div className="editorial-photo-frame relative aspect-[16/10] overflow-hidden rounded-[18px] bg-paper-3">
+                <picture className="contents">
+                  <source
+                    srcSet={activePhoto?.webpSrcset}
+                    sizes="(max-width: 1023px) 92vw, 40vw"
+                    type="image/webp"
+                  />
+                  <img
+                    key={activeCategory}
+                    src={activePhoto?.src}
+                    srcSet={activePhoto?.srcset}
+                    sizes="(max-width: 1023px) 92vw, 40vw"
+                    alt={activeCategoryData.label}
+                    loading="lazy"
+                    decoding="async"
+                    className="editorial-photo tab-fade h-full w-full object-cover"
+                  />
+                </picture>
               </div>
-            )
-          })}
+              <div className="flex items-center justify-between gap-4 px-2 pt-2.5 pb-0.5 text-[11px] text-ink-mute">
+                <span className="font-medium text-ink-soft">{activeCategoryData.label}</span>
+                <span className="tracking-[0.06em]">
+                  {activeCount} {activeCount === 1 ? 'destination' : 'destinations'}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* 4. Map — fade only: Leaflet needs an untransformed, stable box. */}
-      <section ref={reveal} className="reveal reveal--fade container-page pt-20">
+      {/* ── 4. Map & Season (Budget unlocks only after sign-in) ──────────── */}
+      <section ref={reveal} className="reveal reveal--fade container-page pt-20 sm:pt-24">
         <SectionHeading
           title="See the country before you choose"
           action={
@@ -325,72 +345,119 @@ export function Home() {
           }
         />
         <div className="mt-8 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-          <MapView destinations={DESTINATIONS} height="430px" />
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-            <div className="rounded-2xl border border-line bg-white/55 p-5">
-              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
-                <CalendarDays size={12} /> Right now · {MONTHS[month - 1]}
-              </p>
-              <h3 className="mt-2 font-display text-xl leading-tight text-ink">{season.label} in Nepal</h3>
-              <p className="mt-2 text-xs leading-relaxed text-ink-soft">{season.note}</p>
-              <p className="mt-3 text-[11px] font-medium text-accent">
-                {seasonal.length} destinations in peak condition
-              </p>
+          <MapView destinations={destinations} height="430px" />
+          <div className="flex flex-col justify-between gap-4 xl:h-[430px]">
+            <div className="rounded-2xl border border-line bg-paper-2/75 p-6">
+              <div>
+                <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
+                  <CalendarDays size={12} /> Right now · {MONTHS[month - 1]}
+                </p>
+                <h3 className="mt-2.5 font-display text-2xl leading-tight text-ink">
+                  {season.label} in Nepal
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-ink-soft">{season.note}</p>
+                {seasonal.length > 0 ? (
+                  <div className="mt-4 space-y-2 border-t border-line/80 pt-3">
+                    {seasonal.map((d) => (
+                      <Link
+                        key={d.slug}
+                        to={`/explore/${d.slug}`}
+                        className="flex items-center justify-between gap-2 text-xs font-medium text-ink transition-colors hover:text-accent"
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-gold" />
+                          {d.name}
+                        </span>
+                        <ArrowUpRight size={12} className="text-ink-mute" />
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </div>
-            <div className="rounded-2xl border border-line bg-white/55 p-5">
-              <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
-                <Wallet size={12} /> Before you commit
-              </p>
-              <h3 className="mt-2 font-display text-xl leading-tight text-ink">Check the budget first</h3>
-              <Link
-                to="/budget"
-                className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-accent"
-              >
-                Open budget planner <ArrowRight size={12} />
-              </Link>
-            </div>
+
+            {user ? (
+              <div className="rounded-2xl border border-line bg-white/75 p-5">
+                <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
+                  <Wallet size={12} /> Traveller tools
+                </p>
+                <h3 className="mt-2 font-display text-xl leading-tight text-ink">
+                  Budget planner
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
+                  Compare transport, lodges and daily expenses across regions.
+                </p>
+                <Link
+                  to="/budget"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-medium text-white transition hover:bg-accent-strong"
+                >
+                  Open budget planner <ArrowRight size={12} />
+                </Link>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-line bg-white/75 p-5">
+                <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
+                  <MapIcon size={12} /> All seven provinces
+                </p>
+                <h3 className="mt-2 font-display text-xl leading-tight text-ink">Explore by region</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
+                  Province by province, from the Terai plains to the high Himalaya.
+                </p>
+                <Link
+                  to="/map"
+                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-medium text-ink transition hover:border-ink/30"
+                >
+                  Open the map <ArrowRight size={12} />
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      {/* 5. Why PathYatra */}
-      <section ref={reveal} className="reveal container-page pt-20">
-        <SectionHeading title="Built around the way Nepal actually travels" />
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {SIGNATURES.map((item) => {
+      {/* ── 5. Editorial Ethos (hairline strip, strict palette discipline) ─ */}
+      <section ref={reveal} className="reveal container-page pt-20 sm:pt-24">
+        <div className="grid gap-8 border-y border-line py-12 md:grid-cols-3 md:gap-0">
+          {PRINCIPLES.map((item, index) => {
             const Icon = item.icon
             return (
               <div
                 key={item.title}
-                className="rounded-2xl border border-line bg-white/55 p-6"
+                className={
+                  index > 0 ? 'md:border-l md:border-line md:px-8' : 'md:pr-8'
+                }
               >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-accent-soft text-accent">
-                  <Icon size={19} />
-                </span>
-                <h3 className="mt-4 font-display text-xl leading-tight text-ink">{item.title}</h3>
-                <p className="mt-2 text-xs leading-relaxed text-ink-soft">{item.copy}</p>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold tracking-[0.12em] text-ink-mute">
+                    {item.number}
+                  </span>
+                  <Icon size={17} className="text-accent" strokeWidth={1.6} />
+                </div>
+                <h3 className="mt-5 font-display text-xl leading-tight text-ink">{item.title}</h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-ink-soft">{item.copy}</p>
               </div>
             )
           })}
         </div>
       </section>
 
-      {/* 6. Closing CTA */}
-      <section ref={reveal} className="reveal container-page pt-20">
-        <div className="relative overflow-hidden rounded-[26px] border border-line bg-accent-soft px-8 py-12 text-center sm:px-14">
-          <div className="topo-lines absolute inset-0 opacity-60" />
+      {/* ── 6. Closing Invitation ───────────────────────────────────────── */}
+      <section ref={reveal} className="reveal container-page pt-20 pb-8">
+        <div className="relative overflow-hidden rounded-[26px] border border-line bg-paper-2 px-8 py-14 text-center sm:px-14">
+          <div className="topo-lines absolute inset-0 opacity-40" />
           <div className="relative mx-auto max-w-2xl">
+            <div className="mx-auto mb-6 h-[2px] w-10 rounded-full bg-gold" aria-hidden="true" />
             <h2 className="font-display text-[clamp(1.9rem,4vw,3rem)] leading-[1.02] text-ink">
               One destination is enough to begin.
             </h2>
-            <p className="mt-3 text-sm leading-relaxed text-ink-soft">
-              Answer six questions and get a day-by-day plan with a cost breakdown.
+            <p className="mx-auto mt-4 max-w-lg text-sm leading-relaxed text-ink-soft">
+              Answer four quick steps to organize your route, timing and packing checklist around how you like to travel.
             </p>
-            <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
               <Link to="/plan" className="btn-primary">
-                Plan your yatra <ArrowRight size={15} />
+                Start planning <ArrowRight size={15} />
               </Link>
-              <Link to="/explore" className="btn-ghost bg-paper/60">
+              <Link to="/explore" className="btn-ghost">
                 Browse destinations
               </Link>
             </div>

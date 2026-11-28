@@ -1,58 +1,35 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Compass,
-  Crosshair,
-  Loader2,
-  MapPin,
-  Route,
-  Sparkles,
-  Users,
-  Wallet,
-} from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import type { Accommodation, Destination, Origin, Pace, RouteType, Transport, TravelStyle } from '../types'
-import {
-  CATEGORIES,
-  ORIGINS,
-  INTERESTS,
-  STYLE_LABELS,
-  PACE_LABELS,
-  TRANSPORT_LABELS,
-  ACCOMMODATION_LABELS,
-} from '../data/taxonomy'
-import { DESTINATIONS, getDestination } from '../data/destinations'
+import { ORIGINS } from '../data/taxonomy'
+import { usePublicDestinations } from '../lib/publicDestinations'
+import { reverseGeocode } from '../lib/api'
 import { useApp } from '../context/AppContext'
 import { generateTrip } from '../lib/itinerary'
 import { DayCardSkeleton } from '../components/CardSkeletons'
 import { loadPlanDraft, savePlanDraft, type PlanDraft } from '../lib/planDraft'
-import { buildRouteOptions, hoursLabel } from '../lib/route'
+import { buildRouteOptions } from '../lib/route'
 import { useGeolocation } from '../lib/useGeolocation'
 import {
   MY_LOCATION_ID,
   MY_LOCATION_NAME,
   approximateCoordinate,
-  coordinateLabel,
+  cacheGeoLabel,
   myLocationOrigin,
+  nearestOriginLabel,
+  readCachedGeoLabel,
   resolveOrigin,
 } from '../lib/geolocation'
 import { buildCostBreakdown, VERDICT_COPY } from '../lib/pricing'
-import {
-  addDays,
-  cx,
-  formatDate,
-  hasLocation,
-  LOCATION_NOT_SET,
-  NOT_PRICED,
-  npr,
-  stayLabel,
-  STAY_NOT_SET,
-  todayISO,
-} from '../lib/format'
-import { ChoiceGrid, Notice, Pill } from '../components/ui'
-import { DestinationImage } from '../components/DestinationImage'
+import { addDays, todayISO } from '../lib/format'
+import { Pill } from '../components/ui'
+import { PlannerWizard } from '../components/planner/PlannerWizard'
+import { TripBasicsStep } from '../components/planner/TripBasicsStep'
+import { InterestsStep, PreferencesStep } from '../components/planner/PreferencesStep'
+import { RoutePickerStep } from '../components/planner/RoutePickerStep'
+import { ResultStep } from '../components/planner/ResultStep'
+import type { PlannerLocation } from '../components/planner/types'
 
 const STEPS = ['Trip basics', 'Travel style', 'Interests', 'Route']
 
@@ -89,6 +66,11 @@ function suggestedBudget(
   return Math.max(10000, Math.round((sample.costs.group * 1.12) / 5000) * 5000)
 }
 
+/**
+ * The planner page owns every answer of the four-step wizard and writes the
+ * draft on each change; the step components and the wizard shell only render
+ * what they are given.
+ */
 export function Planner() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
@@ -101,45 +83,48 @@ export function Planner() {
   // A link to a different place starts a fresh plan; otherwise the draft wins.
   const restored =
     requestedDestination && requestedDestination !== savedDraft?.destinationSlug ? null : savedDraft
-  const preset =
-    getDestination(requestedDestination ?? savedDraft?.destinationSlug ?? undefined) ?? DESTINATIONS[0]
-  const [destinationSlug, setDestinationSlug] = useState(preset.slug)
-  const destination = getDestination(destinationSlug) ?? DESTINATIONS[0]
+  const requestedSlug = requestedDestination ?? savedDraft?.destinationSlug ?? undefined
+  // Server-created destinations live in the API catalogue.
+  const { destinations: catalog } = usePublicDestinations()
+  const [destinationSlug, setDestinationSlug] = useState(requestedSlug ?? '')
+  const destination =
+    (destinationSlug ? catalog.find((item) => item.slug === destinationSlug) : undefined) ?? catalog[0]
   // A GPS origin restored from the draft is rebuilt from its saved coordinates;
   // without them the draft falls back to the traveller's usual starting city.
-  const restoredFix =
+  const restoredCoords =
     restored !== null &&
     restored.originId === MY_LOCATION_ID &&
     typeof restored.originLat === 'number' &&
     typeof restored.originLng === 'number' &&
     Number.isFinite(restored.originLat) &&
     Number.isFinite(restored.originLng)
-      ? { lat: restored.originLat, lng: restored.originLng, label: restored.originLabel ?? MY_LOCATION_NAME }
+      ? { lat: restored.originLat, lng: restored.originLng }
       : null
+  const restoredPlace = restoredCoords
+    ? readCachedGeoLabel(restoredCoords.lat, restoredCoords.lng)
+    : null
+  const restoredFix = restoredCoords
+    ? {
+        ...restoredCoords,
+        label:
+          restored?.originLabel && restored.originLabel !== MY_LOCATION_NAME
+            ? restored.originLabel
+            : (restoredPlace?.label ?? MY_LOCATION_NAME),
+        district: restoredPlace?.district,
+      }
+    : null
   const [originId, setOriginId] = useState(
     restored?.originId === MY_LOCATION_ID && !restoredFix
       ? prefs.startPoint
       : (restored?.originId ?? prefs.startPoint),
   )
-  const [myLocation, setMyLocation] = useState<{
-    lat: number
-    lng: number
-    label: string
-    accuracyMeters?: number
-  } | null>(restoredFix)
+  const [myLocation, setMyLocation] = useState<PlannerLocation | null>(restoredFix)
+  const [naming, setNaming] = useState(false)
   const [startDate, setStartDate] = useState(restored?.startDate ?? addDays(todayISO(), 14))
-  const [days, setDays] = useState(restored?.days ?? suggestedDays(preset))
+  const [days, setDays] = useState(restored?.days ?? 4)
   const [travelers, setTravelers] = useState(restored?.travelers ?? 2)
-  const [budget, setBudget] = useState(() =>
-    restored?.budget ??
-    suggestedBudget(
-      preset,
-      ORIGINS.find((item) => item.id === prefs.startPoint) ?? ORIGINS[0],
-      prefs.transport,
-      prefs.accommodation,
-      2,
-    ),
-  )
+  const [budget, setBudget] = useState(restored?.budget ?? 25000)
+  const [defaultsApplied, setDefaultsApplied] = useState(Boolean(restored))
   const [budgetEditing, setBudgetEditing] = useState(false)
   const [budgetDigits, setBudgetDigits] = useState(() => String(budget))
   const [style, setStyle] = useState<TravelStyle>(restored?.style ?? prefs.style)
@@ -155,21 +140,32 @@ export function Planner() {
   const { fix: geoFix, request: requestLocation, reset: resetLocation } = useGeolocation()
   const origin: Origin =
     originId === MY_LOCATION_ID && myLocation
-      ? myLocationOrigin(myLocation.lat, myLocation.lng, myLocation.label)
+      ? myLocationOrigin(myLocation.lat, myLocation.lng, myLocation.label, myLocation.district)
       : resolveOrigin(originId) ?? ORIGINS[0]
   const locating = geoFix.status === 'requesting'
 
-  /** One tap, one fix. The coordinates stay in this tab's draft, never in prefs. */
+  /**
+   * One tap, one fix. The pin appears immediately under "Your location", then
+   * the resolved place name swaps in; a failed lookup falls back to the nearest
+   * known city instead of leaving a generic label. Coordinates stay in this
+   * tab's draft, never in prefs.
+   */
   const locateMe = async () => {
     const next = await requestLocation()
     if (next.status !== 'success' || typeof next.lat !== 'number' || typeof next.lng !== 'number') return
-    setMyLocation({
-      lat: next.lat,
-      lng: next.lng,
-      label: next.label ?? MY_LOCATION_NAME,
-      accuracyMeters: next.accuracyMeters,
-    })
+    const lat = approximateCoordinate(next.lat)
+    const lng = approximateCoordinate(next.lng)
+    setMyLocation({ lat, lng, label: MY_LOCATION_NAME, accuracyMeters: next.accuracyMeters })
     setOriginId(MY_LOCATION_ID)
+
+    setNaming(true)
+    const resolved = (await reverseGeocode(lat, lng)) ?? nearestOriginLabel(lat, lng)
+    cacheGeoLabel(lat, lng, resolved)
+    // A second tap must not have an older response overwrite its newer fix.
+    setMyLocation((current) =>
+      current && current.lat === lat && current.lng === lng ? { ...current, ...resolved } : current,
+    )
+    setNaming(false)
   }
 
   const chooseOrigin = (value: string) => {
@@ -182,24 +178,38 @@ export function Planner() {
   }
 
   const routes = useMemo(
-    () => buildRouteOptions(destination, origin, travelers, transport),
+    () => (destination ? buildRouteOptions(destination, origin, travelers, transport) : []),
     [destination, origin, travelers, transport],
   )
   const selectedRoute = routes.find((option) => option.type === routeType) ?? routes[0]
   const estimate = useMemo(
     () =>
-      buildCostBreakdown({
-        destination,
-        days,
-        travelers,
-        accommodation,
-        route: selectedRoute,
-        activitySpend: days * 900,
-        budget,
-      }),
+      destination && selectedRoute
+        ? buildCostBreakdown({
+            destination,
+            days,
+            travelers,
+            accommodation,
+            route: selectedRoute,
+            activitySpend: days * 900,
+            budget,
+          })
+        : null,
     [accommodation, budget, days, destination, selectedRoute, travelers],
   )
-  const verdict = VERDICT_COPY[estimate.verdict]
+  const verdict = estimate ? VERDICT_COPY[estimate.verdict] : VERDICT_COPY['on-track']
+
+  useEffect(() => {
+    if (!destination) return
+    if (!destinationSlug) setDestinationSlug(destination.slug)
+    if (!defaultsApplied) {
+      setDays(suggestedDays(destination))
+      const nextBudget = suggestedBudget(destination, origin, transport, accommodation, travelers)
+      setBudget(nextBudget)
+      setBudgetDigits(String(nextBudget))
+      setDefaultsApplied(true)
+    }
+  }, [accommodation, defaultsApplied, destination, destinationSlug, origin, transport, travelers])
 
   const planDraft: PlanDraft = useMemo(
     () => ({
@@ -254,7 +264,7 @@ export function Planner() {
   }
 
   const chooseDestination = (slug: string) => {
-    const next = getDestination(slug)
+    const next = catalog.find((item) => item.slug === slug)
     if (!next) return
     setDestinationSlug(slug)
     setDays(suggestedDays(next))
@@ -304,7 +314,11 @@ export function Planner() {
       return
     }
     if (budget < 5000) {
-      setError('A total budget under Rs. 5,000 is unlikely to cover transport, food and a bed. Increase it or try the budget planner first.')
+      setError(
+        user
+          ? 'A total budget under Rs. 5,000 is unlikely to cover transport, food and a bed. Increase it or try the budget planner first.'
+          : 'A total budget under Rs. 5,000 is unlikely to cover transport, food and a bed. Increase it to continue.',
+      )
       return
     }
     // Show the day skeletons for a beat first; the build itself is synchronous.
@@ -316,6 +330,14 @@ export function Planner() {
         setGenerating(false)
       }
     }, 650)
+  }
+
+  if (!destination || !selectedRoute || !estimate) {
+    return (
+      <div className="container-page py-10">
+        <DayCardSkeleton />
+      </div>
+    )
   }
 
   return (
@@ -333,510 +355,91 @@ export function Planner() {
         </p>
       </div>
 
-      <div className="mt-7 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-        <div>
-          {/* Stepper */}
-          <div className="flex items-center gap-1.5">
-            {STEPS.map((label, index) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setStep(index)}
-                className="flex flex-1 flex-col gap-1.5 text-left"
-                aria-current={step === index}
-              >
-                <span
-                  className={cx(
-                    'h-1 w-full rounded-full transition',
-                    index <= step ? 'bg-pine' : 'bg-paper-3',
-                  )}
-                />
-                <span
-                  className={cx(
-                    'hidden text-[11px] font-medium uppercase tracking-[0.08em] sm:block',
-                    index === step ? 'text-ink' : 'text-ink-mute',
-                  )}
-                >
-                  {index + 1}. {label}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-5 rounded-2xl border border-line bg-white/55 p-5 sm:p-6">
-            {generating ? (
-              <div role="status" aria-live="polite">
-                <p className="flex items-center gap-2 font-display text-xl text-ink">
-                  <Sparkles size={16} className="animate-pulse text-marigold" />
-                  Assembling {days === 1 ? 'your day' : `your ${days} days`}
-                </p>
-                <p className="mt-1 text-xs text-ink-soft">
-                  Weighing road time, altitude, season and your budget{origin ? ` from ${origin.name}` : ''}.
-                </p>
-                <div className="mt-4 space-y-3" aria-hidden="true">
-                  {[0, 1, 2, 3, 4].map((item) => (
-                    <DayCardSkeleton key={item} />
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {!generating && step === 0 ? (
-              <div className="space-y-4">
-                <div>
-                  <h2 className="font-display text-xl text-ink">Where and when</h2>
-                  <p className="mt-1 text-xs text-ink-soft">Start with the shape of the trip. You can change everything later.</p>
-                </div>
-
-                <label className="block">
-                  <span className="field-label">Destination</span>
-                  <select className="field" value={destinationSlug} onChange={(event) => chooseDestination(event.target.value)}>
-                    {CATEGORIES.map((category) => (
-                      <optgroup key={category.id} label={category.label}>
-                        {DESTINATIONS.filter((item) => item.category === category.id).map((item) => (
-                          <option key={item.slug} value={item.slug}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="block">
-                    <label className="field-label" htmlFor="planner-origin">
-                      Starting point
-                    </label>
-                    <select
-                      id="planner-origin"
-                      className="field"
-                      value={originId}
-                      onChange={(event) => chooseOrigin(event.target.value)}
-                    >
-                      {myLocation ? <option value={MY_LOCATION_ID}>{MY_LOCATION_NAME}</option> : null}
-                      {ORIGINS.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      <button
-                        type="button"
-                        onClick={() => void locateMe()}
-                        disabled={locating}
-                        aria-describedby="planner-origin-hint"
-                        className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[11px] font-medium text-ink-soft transition hover:border-pine-3 hover:text-pine disabled:opacity-60"
-                      >
-                        {locating ? <Loader2 size={11} className="animate-spin" /> : <Crosshair size={11} />}
-                        {locating ? 'Locating…' : 'Use my location'}
-                      </button>
-                      <span id="planner-origin-hint" className="text-[11px] leading-snug text-ink-mute">
-                        {myLocation
-                          ? `GPS point · ${coordinateLabel(myLocation.lat, myLocation.lng)}${
-                              myLocation.accuracyMeters ? ` · ±${myLocation.accuracyMeters} m` : ''
-                            } · this plan only`
-                          : locating
-                            ? 'Waiting for your browser’s permission.'
-                            : 'Or pick a city from the list.'}
-                      </span>
-                      <span role="status" aria-live="polite" className="sr-only">
-                        {locating ? 'Finding your location' : ''}
-                      </span>
-                    </div>
-                    {geoFix.status === 'error' && geoFix.errorMessage ? (
-                      <div className="mt-2">
-                        <Notice tone="warn">{geoFix.errorMessage}</Notice>
-                      </div>
-                    ) : null}
-                  </div>
-                  <label className="block">
-                    <span className="field-label">Start date</span>
-                    <input
-                      type="date"
-                      className="field"
-                      min={todayISO()}
-                      value={startDate}
-                      onChange={(event) => setStartDate(event.target.value)}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="field-label">Days on the road</span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDays((value) => Math.max(1, value - 1))}
-                        className="h-9 w-9 shrink-0 rounded-full border border-line text-sm text-ink-soft transition hover:bg-paper-2"
-                        aria-label="Fewer days"
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        min={1}
-                        max={21}
-                        className="field text-center"
-                        value={days}
-                        onChange={(event) => setDays(Number(event.target.value) || 1)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setDays((value) => Math.min(21, value + 1))}
-                        className="h-9 w-9 shrink-0 rounded-full border border-line text-sm text-ink-soft transition hover:bg-paper-2"
-                        aria-label="More days"
-                      >
-                        +
-                      </button>
-                    </div>
-                    <span className="mt-1 block text-[11px] text-ink-mute">
-                      {destination.minDays === undefined || destination.maxDays === undefined
-                        ? STAY_NOT_SET
-                        : `Suggested ${stayLabel(destination.minDays, destination.maxDays)}`}
-                    </span>
-                  </label>
-                  <label className="block">
-                    <span className="field-label">Travellers</span>
-                    <div className="flex items-center gap-2">
-                      <Users size={15} className="text-ink-mute" />
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        className="field"
-                        value={travelers}
-                        onChange={(event) => setTravelers(Number(event.target.value) || 1)}
-                      />
-                    </div>
-                  </label>
-                </div>
-
-                <label className="block">
-                  <span className="field-label">Total budget for the group (Rs.)</span>
-                  <div className="flex items-center gap-2">
-                    <Wallet size={16} className="text-ink-mute" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      className="field"
-                      value={budgetEditing ? budgetDigits : npr(budget)}
-                      onFocus={() => {
-                        setBudgetEditing(true)
-                        setBudgetDigits(String(budget))
-                      }}
-                      onChange={(event) => {
-                        const digits = event.target.value.replace(/[^0-9]/g, '')
-                        setBudgetDigits(digits)
-                        setBudget(Number(digits) || 0)
-                      }}
-                      onBlur={() => setBudgetEditing(false)}
-                    />
-                  </div>
-                  <span className="mt-1 block text-[11px] text-ink-mute">
-                    Everything except international flights. {npr(estimate.group)} is our current estimate.
-                  </span>
-                </label>
-
-                {destination.minDays !== undefined &&
-                destination.maxDays !== undefined &&
-                (days < destination.minDays || days > destination.maxDays) ? (
-                  <Notice tone="warn">
-                    {days} days sits outside the usual {destination.minDays}–{destination.maxDays} day range for this
-                    place. The plan will still generate, but expect a compressed or stretched version of the route.
-                  </Notice>
-                ) : null}
-              </div>
-            ) : null}
-
-            {!generating && step === 1 ? (
-              <div className="space-y-5">
-                <div>
-                  <h2 className="font-display text-xl text-ink">How you like to travel</h2>
-                  <p className="mt-1 text-xs text-ink-soft">These choices change the pace, the route and the cost model.</p>
-                </div>
-
-                <div>
-                  <span className="field-label">Travel style</span>
-                  <ChoiceGrid
-                    columns={2}
-                    value={style}
-                    onChange={setStyle}
-                    options={(Object.keys(STYLE_LABELS) as TravelStyle[]).map((value) => ({
-                      value,
-                      label: STYLE_LABELS[value],
-                    }))}
-                  />
-                </div>
-
-                <div>
-                  <span className="field-label">Preferred pace</span>
-                  <ChoiceGrid
-                    columns={3}
-                    value={pace}
-                    onChange={setPace}
-                    options={(Object.keys(PACE_LABELS) as Pace[]).map((value) => ({
-                      value,
-                      label: PACE_LABELS[value].split('—')[0].trim(),
-                      hint: PACE_LABELS[value].split('—')[1]?.trim(),
-                    }))}
-                  />
-                </div>
-
-                <div>
-                  <span className="field-label">Transportation</span>
-                  <ChoiceGrid
-                    columns={4}
-                    value={transport}
-                    onChange={setTransport}
-                    options={(Object.keys(TRANSPORT_LABELS) as Transport[]).map((value) => ({
-                      value,
-                      label: TRANSPORT_LABELS[value],
-                    }))}
-                  />
-                </div>
-
-                <div>
-                  <span className="field-label">Accommodation</span>
-                  <ChoiceGrid
-                    columns={3}
-                    value={accommodation}
-                    onChange={setAccommodation}
-                    options={(Object.keys(ACCOMMODATION_LABELS) as Accommodation[]).map((value) => ({
-                      value,
-                      label: ACCOMMODATION_LABELS[value].split('—')[0].trim(),
-                      hint: ACCOMMODATION_LABELS[value].split('—')[1]?.trim(),
-                    }))}
-                  />
-                </div>
-              </div>
-            ) : null}
-
-            {!generating && step === 2 ? (
-              <div className="space-y-4">
-                <div>
-                  <h2 className="font-display text-xl text-ink">What would you like to experience?</h2>
-                  <p className="mt-1 text-xs text-ink-soft">Pick as many as you like. They shape the activities in your days.</p>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {INTERESTS.map((interest) => {
-                    const active = interests.includes(interest.id)
-                    return (
-                      <button
-                        key={interest.id}
-                        type="button"
-                        onClick={() => toggleInterest(interest.id)}
-                        aria-pressed={active}
-                        className={cx(
-                          'flex items-center justify-between rounded-xl border px-3.5 py-3 text-left text-xs transition',
-                          active ? 'border-pine bg-pine text-paper' : 'border-line bg-white/60 text-ink hover:border-pine-3',
-                        )}
-                      >
-                        {interest.label}
-                        <span
-                          className={cx(
-                            'flex h-4 w-4 items-center justify-center rounded-full border',
-                            active ? 'border-paper bg-paper text-pine' : 'border-line',
-                          )}
-                        >
-                          {active ? <Check size={10} strokeWidth={3} /> : null}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-                <Notice>
-                  Interests nudge which activities appear. Local food, viewpoints and cultural walks are always in the
-                  mix unless you remove them.
-                </Notice>
-              </div>
-            ) : null}
-
-            {!generating && step === 3 ? (
-              <div className="space-y-4">
-                <div>
-                  <h2 className="font-display text-xl text-ink">Choose your route</h2>
-                  <p className="mt-1 text-xs text-ink-soft">
-                    {origin.name} → {destination.name.split('&')[0].trim()} · {travelers}{' '}
-                    {travelers === 1 ? 'traveller' : 'travellers'}
-                  </p>
-                </div>
-                <div className="space-y-2.5">
-                  {routes.map((option) => {
-                    const active = option.type === routeType
-                    return (
-                      <button
-                        key={option.type}
-                        type="button"
-                        onClick={() => setRouteType(option.type)}
-                        className={cx(
-                          'w-full rounded-2xl border p-4 text-left transition',
-                          active ? 'border-pine bg-pine/5' : 'border-line bg-white/50 hover:border-pine-3',
-                        )}
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-                              {option.label}
-                              {active ? <Check size={14} className="text-pine" /> : null}
-                            </p>
-                            <p className="text-[11px] text-ink-mute">{option.headline}</p>
-                          </div>
-                          <p className="text-sm font-medium text-pine">{npr(option.costPerPerson * 2)}</p>
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-soft">
-                          <span className="inline-flex items-center gap-1">
-                            <Route size={11} /> {option.distanceKm} km
-                          </span>
-                          <span>{hoursLabel(option.hours)} each way</span>
-                          <span>{option.mode}</span>
-                        </div>
-                        {option.stops.length > 0 ? (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {option.stops.slice(0, 3).map((stop) => (
-                              <span key={stop.name} className="chip">
-                                <MapPin size={9} /> {stop.name}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                        <p className="mt-2 text-[11px] leading-relaxed text-ink-mute">{option.tradeoff}</p>
-                      </button>
-                    )
-                  })}
-                </div>
-                {origin.id === MY_LOCATION_ID ? (
-                  <Notice>
-                    Routing from your GPS point uses the road model only. Flights are offered from Kathmandu, Pokhara
-                    and Lumbini, so the fastest option here is overland.
-                  </Notice>
-                ) : null}
-                <Notice tone="warn">
-                  Distances and drive times are modelled from coordinates and road class, not live traffic. Roads in
-                  Nepal change with weather. Check conditions before departure.
-                </Notice>
-                {error ? (
-                  <p className="rounded-xl border border-clay/30 bg-clay/10 px-3 py-2 text-xs text-clay">{error}</p>
-                ) : null}
-              </div>
-            ) : null}
-
-            {generating ? null : (
-            <div className="mt-6 flex items-center justify-between gap-3 border-t border-line pt-4">
-              <button
-                type="button"
-                onClick={() => setStep((value) => Math.max(0, value - 1))}
-                disabled={step === 0}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft disabled:opacity-30"
-              >
-                <ArrowLeft size={14} /> Back
-              </button>
-              {step < 3 ? (
-                <button type="button" onClick={() => setStep((value) => value + 1)} className="btn-primary">
-                  Continue <ArrowRight size={14} />
-                </button>
-              ) : (
-                <button type="button" onClick={generate} className="btn-saffron">
-                  <Sparkles size={15} /> Generate itinerary
-                </button>
-              )}
-            </div>
-            )}
-          </div>
-        </div>
-
-        {/* Summary rail */}
-        <aside className="space-y-3 lg:sticky lg:top-24 lg:self-start">
-          <div className="overflow-hidden rounded-2xl border border-line bg-white/60">
-            <div className="relative">
-              <DestinationImage destination={destination} className="h-32 w-full" />
-              <div className="absolute inset-0 bg-gradient-to-t from-ink/80 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-3 text-paper">
-                <p className="text-[11px] uppercase tracking-[0.08em] text-paper/60">
-                  {destination.district} · {destination.difficulty}
-                </p>
-                <p className="font-display text-lg leading-tight">{destination.name}</p>
-              </div>
-            </div>
-            <div className="p-4">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-ink-mute">Planning estimate</span>
-                <Pill tone={estimate.verdict === 'over' ? 'clay' : estimate.verdict === 'comfortable' ? 'pine' : 'marigold'}>
-                  {verdict.label}
-                </Pill>
-              </div>
-              <p className="mt-2 font-display text-3xl leading-none text-ink">{npr(estimate.group)}</p>
-              <p className="mt-1 text-[11px] text-ink-soft">
-                {npr(estimate.perPerson)} per person · {travelers} {travelers === 1 ? 'traveller' : 'travellers'}
-              </p>
-              {destination.costPerDay === undefined || !hasLocation(destination) ? (
-                <p className="mt-2 rounded-lg bg-marigold/15 px-2 py-1.5 text-[11px] leading-snug text-[#7a5410]">
-                  {[
-                    destination.costPerDay === undefined
-                      ? `${NOT_PRICED}: daily costs use the national baseline.`
-                      : null,
-                    hasLocation(destination)
-                      ? null
-                      : `${LOCATION_NOT_SET}: distance and transport are placeholders.`,
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                </p>
-              ) : null}
-
-              <div className="mt-3 space-y-1.5">
-                {estimate.lines.map((line) => (
-                  <div key={line.key} className="flex items-center justify-between text-[11px]">
-                    <span className="text-ink-mute">{line.label}</span>
-                    <span className="text-ink-soft">{npr(line.group)}</span>
-                  </div>
-                ))}
-                <div className="flex items-center justify-between border-t border-line pt-1.5 text-[11px]">
-                  <span className="text-ink-mute">Contingency</span>
-                  <span className="text-ink-soft">{npr(estimate.contingency * travelers)}</span>
-                </div>
-              </div>
-
-              <div className="mt-3 rounded-xl bg-paper-2/60 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
-                {verdict.note}
-              </div>
-
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <Pill tone="outline">{days} days</Pill>
-                <Pill tone="outline">{formatDate(startDate)}</Pill>
-                <Pill tone="outline">{selectedRoute.label}</Pill>
-                <Pill tone="outline">{interests.length} interests</Pill>
-              </div>
-
-              {!user ? (
-                <div className="mt-3 rounded-xl border border-line bg-white/60 px-3 py-2.5">
-                  <p className="text-[11px] leading-relaxed text-ink-mute">
-                    Generate and explore the plan without an account. It stays on this device until you sign in.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={signInToSave}
-                    className="mt-1.5 text-[11px] font-medium text-pine underline underline-offset-2 hover:text-clay"
-                  >
-                    Sign in to save this trip to your account
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-line bg-paper-2/50 p-4">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
-              <Compass size={12} /> What happens next
-            </p>
-            <ol className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-ink-soft">
-              <li>1. Day-by-day plan with travel, activities and meals.</li>
-              <li>2. Editable days, add or remove stops, regenerate a day.</li>
-              <li>3. Cost breakdown, packing list and travel notes.</li>
-              <li>4. Print-ready PDF or a read-only share link.</li>
-            </ol>
-          </div>
-        </aside>
-      </div>
+      <PlannerWizard
+        stepLabels={STEPS}
+        step={step}
+        onSelectStep={setStep}
+        generating={generating}
+        days={days}
+        originName={origin?.name}
+        onBack={() => setStep((value) => Math.max(0, value - 1))}
+        onContinue={() => setStep((value) => value + 1)}
+        onGenerate={generate}
+        aside={
+          <ResultStep
+            destination={destination}
+            estimate={estimate}
+            verdict={verdict}
+            selectedRoute={selectedRoute}
+            days={days}
+            startDate={startDate}
+            travelers={travelers}
+            interestCount={interests.length}
+            user={user}
+            onSignInToSave={signInToSave}
+          />
+        }
+      >
+        {step === 0 ? (
+          <TripBasicsStep
+            catalog={catalog}
+            destination={destination}
+            destinationSlug={destinationSlug}
+            onSelectDestination={chooseDestination}
+            originId={originId}
+            onSelectOrigin={chooseOrigin}
+            myLocation={myLocation}
+            naming={naming}
+            locating={locating}
+            locationConfirmed={geoFix.status === 'success'}
+            geoErrorMessage={geoFix.status === 'error' ? (geoFix.errorMessage ?? null) : null}
+            onLocateMe={() => void locateMe()}
+            startDate={startDate}
+            onStartDateChange={setStartDate}
+            days={days}
+            onDaysChange={setDays}
+            travelers={travelers}
+            onTravelersChange={setTravelers}
+            budget={budget}
+            budgetEditing={budgetEditing}
+            budgetDigits={budgetDigits}
+            onBudgetFocus={() => {
+              setBudgetEditing(true)
+              setBudgetDigits(String(budget))
+            }}
+            onBudgetChange={(digits) => {
+              setBudgetDigits(digits)
+              setBudget(Number(digits) || 0)
+            }}
+            onBudgetBlur={() => setBudgetEditing(false)}
+            estimateGroup={estimate.group}
+          />
+        ) : null}
+        {step === 1 ? (
+          <PreferencesStep
+            style={style}
+            onStyleChange={setStyle}
+            pace={pace}
+            onPaceChange={setPace}
+            transport={transport}
+            onTransportChange={setTransport}
+            accommodation={accommodation}
+            onAccommodationChange={setAccommodation}
+          />
+        ) : null}
+        {step === 2 ? <InterestsStep interests={interests} onToggleInterest={toggleInterest} /> : null}
+        {step === 3 ? (
+          <RoutePickerStep
+            routes={routes}
+            routeType={routeType}
+            onRouteTypeChange={setRouteType}
+            origin={origin}
+            destination={destination}
+            travelers={travelers}
+            error={error}
+          />
+        ) : null}
+      </PlannerWizard>
     </div>
   )
 }

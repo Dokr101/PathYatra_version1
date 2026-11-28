@@ -1,0 +1,80 @@
+PATHYATRA HOMEPAGE — 10/10 DESIGN & ENGINEERING PROMPT
+=====================================================
+
+You are acting as a Principal Product Designer (PhD-level eye for editorial typography, figure-ground harmony, spatial proportion, and photography curation) paired with a Senior React/TypeScript/Tailwind CSS v4 Frontend Engineer working in `/home/dokr/Music/pathyatra`.
+
+Current state: The homepage was recently upgraded to an editorial parchment split layout (~8.5/10), typechecked, and tested. Your goal is to bring the homepage (`src/pages/Home.tsx` and its supporting components/styles) from 8.5/10 to a verified 10/10 without breaking any product rule, test, or viewport constraint.
+
+---------------------------------------------------------------------
+NON-NEGOTIABLE PRODUCT & DESIGN CONSTRAINTS (MUST PRESERVE)
+---------------------------------------------------------------------
+1. Zero AI claims:
+   - Never display "Plan with AI" or imply AI anywhere in UI copy. PathYatra uses deterministic season/terrain/route logic.
+2. Authentication-gated Budget tools:
+   - Logged-out guests must NEVER see any Budget nav link, homepage card, footer link, or teaser.
+   - `/budget` and all Budget links unlock strictly when `user` is signed in (`useAuth()`), and direct visits to `/budget` while signed out must wait for `authReady` and show the sign-in unlock gate (`BudgetPlanner.tsx`).
+3. Restraint & Palette Discipline:
+   - Strictly adhere to the core brand tokens in `src/index.css`:
+     - Parchment background: `--color-paper` (#faf8f3), `--color-paper-2` (#f1eee6)
+     - Obsidian charcoal ink: `--color-ink` (#111318), `--color-ink-soft` (#3d4048), `--color-ink-mute` (#5a5e67)
+     - Logo Navy primary accent: `--color-accent` (#003c86)
+     - Sun Gold micro-accent: `--color-gold` (#f7a823) for subtle hairlines/dots only (never low-contrast yellow body text on paper, never stray green/rainbow card tints).
+4. Curated Homepage Density:
+   - Keep featured places in `#featured` capped at 3 destinations in 1 calm row (`FEATURED_SLUGS` + `DestinationCard variant="editorial"`), NOT an 8-card catalog grid.
+   - Keep the hero minimal: display headline, gold hairline dash, concise 1-line subcopy, 1 clean search form, 1 quiet link to `/plan`, and the matted portrait frame (`editorialHeroPhoto` -> `/explore/ghandruk`). No hero chip walls, no eyebrow pill clutter, no bottom stats bar.
+5. Exact 100svh Hero & Always-Visible Header:
+   - Keep `LandingHeader` fixed (`fixed inset-x-0 top-0 z-50`) and legible across scroll.
+   - Keep `.home-hero` strictly viewport-height driven (`height: 100svh; min-height: 480px;` — NEVER width-triggered `aspect-ratio`), with `min-h-0` / `overflow-hidden` inner flex containment and short-viewport rules (`max-height: 760px` and `620px`) so hero content + scroll cue stay above the fold at every zoom level (`75%`, `100%`, `125%`, `150%`).
+
+---------------------------------------------------------------------
+THE FOUR UPGRADES REQUIRED TO REACH 10/10
+---------------------------------------------------------------------
+
+1. UNIFY PHOTOGRAPHIC COLOUR GRADING & CATEGORY HERO ASSET (-0.5 -> +0.5)
+   Files: `src/data/destinationImages.ts`, `src/index.css`, `src/components/DestinationCard.tsx`, `src/pages/Home.tsx`
+   Problem:
+   - The hero uses `ghandruk` (warm, balanced morning light), while sections below mix oversaturated/high-contrast images (`everest-base-camp-1600.jpg` in `CATEGORY_STEMS.adventure`, crushed cyan shadows in `pokhara-1600.jpg`, hyper-cobalt `rara-lake-1600.jpg` and `chitwan-1600.jpg`), breaking editorial harmony.
+   Required fixes:
+   - Keep `heroPhoto` (`everest-base-camp`) untouched in `src/data/destinationImages.ts` so existing unit tests (`src/lib/__tests__/destinationImages.test.ts`) continue to pass, while updating `CATEGORY_STEMS.adventure` (if beneficial — e.g., check `'annapurna-circuit'` or `'ghandruk'` vs `'everest-base-camp'`) cleanly AND verify `destinationImages.test.ts` expectations remain accurate.
+   - Create a shared CSS photographic treatment class (e.g., `.editorial-photo` in `src/index.css` applying subtle calibrated tone restraint such as `filter: saturate(0.9) contrast(0.98) brightness(1.01)` paired with an ultra-faint warm highlight/vignette `box-shadow: inset 0 0 0 1px rgba(17,19,24,0.06)`) and apply it consistently across the homepage hero portrait, `#featured` cards, and landscape showcase photographs so all imagery reads as one cohesive travel journal.
+
+2. BREAK UP BACK-TO-BACK PHOTO GRIDS & FIX STRETCHED MAP SIDEBAR (-0.5 -> +0.5)
+   File: `src/pages/Home.tsx`
+   Problem A (Consecutive Photo-Card Walls):
+   - Section 2 ("Worth setting out for") displays 3 rounded photo cards, followed immediately by Section 3 ("Explore by landscape") displaying 4 more rounded photo cards with dark gradient scrims. Two consecutive rows of photo tiles blur the visual cadence.
+   Required fix A:
+   - Redesign Section 3 ("Explore by landscape") into an editorial 2-column Interactive Terrain Showcase:
+     - Left column: Clean typographic index of the 4 `CATEGORIES` separated by crisp 1px `--color-line` dividers. Clicking/hovering/focusing a row selects it cleanly and displays each category's `label`, `blurb` (`src/data/taxonomy.ts`), live destination count, and an inline link directly to `/explore?category=${category.id}`.
+     - Right column: One generous double-matted landscape preview frame (`aspect-[16/10]` or `aspect-[4/3]`) rendering the active category's photograph smoothly with clean caption metadata and zero noisy corner pill stack. Keep keyboard accessibility (`button` or interactive list + direct `<Link>` to `/explore?category=...`).
+   Problem B (Stretched Single Card in Section 4 When Signed Out):
+   - In Section 4 ("See the country before you choose"), `MapView` is `430px` tall. When `!user`, the single seasonal card has `flex-1` stretching awkwardly to fill the full `430px` height with empty internal whitespace.
+   Required fix B:
+   - Remove awkward full-height inflation. In the right column (`flex flex-col justify-between gap-4`):
+     - Keep the primary `"Right now · [Month]"` seasonal card crisp and naturally proportioned (`p-6`).
+     - Below it:
+       - If signed in (`Boolean(user)`): display the unlocked `Budget planner` card linking to `/budget`.
+       - If logged out (`!user`): display a calm, height-balancing geographic invitation card (e.g., `"All seven provinces · Explore destinations by region"` linking to `/map` or `/explore` — strictly zero mention of budget) so both guest and signed-in states share crisp vertical symmetry beside the `430px` map!
+
+3. HEADER WEIGHT DISCIPLINE & SUB-620px HERO FRAME REFINEMENT (-0.25 -> +0.25)
+   Files: `src/components/LandingHeader.tsx`, `src/index.css`
+   Problem:
+   - In `LandingHeader.tsx`, `Plan` currently uses a full outlined pill right next to the solid `Sign in` / `My Yatra` pill, crowding `md` desktop breakpoints (`768px-960px`).
+   - Below `max-height: 620px` on small mobile (`< 1024px`), `.hero-frame-wrap` vanishes (`display: none`).
+   Required fixes:
+   - In `LandingHeader.tsx`: Render `Plan` cleanly using the consistent `navClass` inline link treatment alongside `Explore`, `Map`, and (when signed in) `Budget`. Reserve the pill button strictly for `Sign in` / `My Yatra`, separated by the delicate 1px hairline rule. Verify keyboard focus states and mobile drawer alignment (`#landing-mobile-navigation`).
+   - In `src/index.css`: Refine `.hero-frame` / `@media (max-height: 620px)` so on narrow compact mobile screens (`375×580` / `390×600`), instead of disappearing abruptly, evaluate keeping a sleek panoramic letterbox crop (`h-[112px]`) if spacing allows cleanly above the scroll cue without overflowing `100svh`, OR tighten `.hero-title` + `.hero-search` vertical rhythm so mobile feels intentionally framed at every height.
+
+4. REAL BROWSER VISUAL QA & OPTICAL POLISH PASS (-0.25 -> +0.25)
+   Protocol:
+   - Run all static & test checks:
+     1. `npm run typecheck`
+     2. `npm run build`
+     3. `npm test`
+     4. `npm --prefix backend test`
+   - Start both backend API (`backend/`) and Vite frontend, then inspect live rendered pages in a real Chromium browser (Chrome DevTools / headless screenshot inspection) across:
+     - Desktop Wide: `1440×900` (signed out & signed in)
+     - Laptop Tight Height: `1280×720` and `1366×680` (confirming `100svh` hero + scroll indicator fit with zero clipping)
+     - Browser Zoom: `75%`, `100%`, `125%` (verifying crisp font wrapping on `"Let the path find you."` and zero unintended overflow)
+     - Mobile: `390×844` and short mobile `375×600` (verifying header alignment, search pill tap target, and zero horizontal overflow)
+   - Visually inspect screenshots for optical balance, alignment of captions, line lengths, contrast (`>= 4.5:1`), and smooth scroll reveals, fixing any spacing, alignment, or clipping issue discovered until all breakpoints are visually flawless.
+   - Add/update tests in `src/pages/__tests__/Home.redesign.test.tsx` if any interactive behavior changed (such as interactive Section 3 category switcher accessibility + keyboard navigation).

@@ -1,17 +1,77 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, Calculator, Lightbulb, Wallet } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowRight, Calculator, Lightbulb, Lock, Wallet } from 'lucide-react'
 import type { Accommodation, Transport } from '../types'
 import { ACCOMMODATION_LABELS, CATEGORIES, ORIGINS, TRANSPORT_LABELS } from '../data/taxonomy'
-import { DESTINATIONS, getDestination } from '../data/destinations'
+import { usePublicDestinations } from '../lib/publicDestinations'
 import { buildRouteOptions, hoursLabel } from '../lib/route'
 import { buildCostBreakdown, savingTips, VERDICT_COPY } from '../lib/pricing'
 import { cx, NOT_PRICED, npr, nprShort } from '../lib/format'
 import { ChoiceGrid, Notice, Pill } from '../components/ui'
 import { DestinationImage } from '../components/DestinationImage'
+import { PageSkeleton } from '../components/PageSkeleton'
+import { ScenicArt } from '../components/ScenicArt'
 import { useApp } from '../context/AppContext'
-import { useNavigate } from 'react-router-dom'
 
+/**
+ * Budget planner route: waits for the session check before deciding access,
+ * unlocks immediately for signed-in travellers, and gates guests behind the
+ * account sign-in dialog rather than exposing the calculator publicly.
+ */
 export function BudgetPlanner() {
+  const { user, authReady, openAuth } = useApp()
+
+  if (!authReady) {
+    return <PageSkeleton label="Checking traveller session" />
+  }
+
+  if (!user) {
+    return (
+      <div className="container-page py-16">
+        <div className="grid overflow-hidden rounded-3xl border border-line bg-white/55 lg:grid-cols-2">
+          <div className="p-8 sm:p-10">
+            <Pill tone="outline">
+              <Lock size={12} /> Traveller tool
+            </Pill>
+            <h1 className="mt-4 font-display text-[clamp(2rem,4vw,3rem)] leading-[1.02]">
+              Sign in to unlock the budget planner.
+            </h1>
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-soft">
+              Compare transport, lodges, food and permit costs against your target budget and swap in destinations that
+              fit cleanly. Sign in or create a free traveller account to open it.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openAuth('Sign in to unlock the Budget Planner.', '/budget')}
+                className="btn-primary"
+              >
+                Sign in to unlock <ArrowRight size={15} />
+              </button>
+              <Link to="/explore" className="btn-ghost">
+                Explore destinations
+              </Link>
+            </div>
+          </div>
+          <div className="relative min-h-[260px]">
+            <ScenicArt scene={{ kind: 'lake', sky: 'dawn', seed: 37 }} className="absolute inset-0 h-full w-full" />
+            <div className="absolute inset-0 bg-gradient-to-t from-ink/65 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 p-6 text-paper">
+              <p className="font-display text-xl">Real trip costs, without guesswork.</p>
+              <p className="mt-1 text-xs text-paper/75">
+                Day-by-day estimates tuned to your origin, travel style and group size.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return <BudgetPlannerWorkspace />
+}
+
+function BudgetPlannerWorkspace() {
   const { prefs } = useApp()
   const navigate = useNavigate()
   const [slug, setSlug] = useState('pokhara')
@@ -22,32 +82,48 @@ export function BudgetPlanner() {
   const [transport, setTransport] = useState<Transport>('mixed')
   const [accommodation, setAccommodation] = useState<Accommodation>('mid')
 
-  const destination = getDestination(slug) ?? DESTINATIONS[1]
+  const { destinations } = usePublicDestinations()
+  const catalogList = destinations
+  const destination =
+    destinations.find((item) => item.slug === slug) ?? destinations[1] ?? destinations[0]
   const origin = ORIGINS.find((item) => item.id === originId) ?? ORIGINS[0]
 
   const route = useMemo(
-    () => buildRouteOptions(destination, origin, travelers, transport).find((item) => item.type === 'budget')!,
+    () =>
+      destination
+        ? buildRouteOptions(destination, origin, travelers, transport).find((item) => item.type === 'budget')!
+        : null,
     [destination, origin, travelers, transport],
   )
 
   const breakdown = useMemo(
     () =>
-      buildCostBreakdown({
-        destination,
-        days,
-        travelers,
-        accommodation,
-        route,
-        activitySpend: days * 800,
-        budget,
-      }),
+      destination && route
+        ? buildCostBreakdown({
+            destination,
+            days,
+            travelers,
+            accommodation,
+            route,
+            activitySpend: days * 800,
+            budget,
+          })
+        : null,
     [accommodation, budget, days, destination, route, travelers],
   )
+
+  if (!destination || !route || !breakdown) {
+    return (
+      <div className="container-page py-16 text-sm text-ink-mute">
+        Loading destination calculator…
+      </div>
+    )
+  }
 
   const verdict = VERDICT_COPY[breakdown.verdict]
   const tips = breakdown.verdict === 'comfortable' ? [] : savingTips(destination, days, travelers, accommodation, route, budget, breakdown)
 
-  const cheaper = DESTINATIONS.filter((item) => {
+  const cheaper = destinations.filter((item) => {
     if (item.slug === destination.slug) return false
     const altRoute = buildRouteOptions(item, origin, travelers, transport).find((option) => option.type === 'budget')!
     const alt = buildCostBreakdown({
@@ -92,7 +168,8 @@ export function BudgetPlanner() {
                 className="field"
                 value={slug}
                 onChange={(event) => {
-                  const next = getDestination(event.target.value)
+                  const next =
+                    destinations.find((item) => item.slug === event.target.value) ?? undefined
                   setSlug(event.target.value)
                   if (next) {
                     setDays(Math.min(10, Math.max(2, next.minDays ?? 3)))
@@ -101,7 +178,7 @@ export function BudgetPlanner() {
               >
                 {CATEGORIES.map((category) => (
                   <optgroup key={category.id} label={category.label}>
-                    {DESTINATIONS.filter((item) => item.category === category.id).map((item) => (
+                    {catalogList.filter((item) => item.category === category.id).map((item) => (
                       <option key={item.slug} value={item.slug}>
                         {item.name}
                       </option>

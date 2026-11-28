@@ -4,22 +4,20 @@ import { ArrowRight, Bell, Compass, LogOut, MapPin, Save, ShieldCheck, Star, Use
 import type { Accommodation, Pace, Transport, TravelStyle } from '../types'
 import { useApp } from '../context/AppContext'
 import { ORIGINS, INTERESTS, STYLE_LABELS, PACE_LABELS, TRANSPORT_LABELS, ACCOMMODATION_LABELS } from '../data/taxonomy'
-import { getDestination } from '../data/destinations'
+import { usePublicDestinations } from '../lib/publicDestinations'
 import { loadJSON, saveJSON } from '../lib/storage'
 import { cx, formatDateRange, initials, npr } from '../lib/format'
 import { ChoiceGrid, Modal, Pill, Stat } from '../components/ui'
 import { DestinationImage } from '../components/DestinationImage'
 import { ScenicArt } from '../components/ScenicArt'
 
-const PROVINCES = ['Koshi', 'Madhesh', 'Bagmati', 'Gandaki', 'Lumbini', 'Karnali', 'Sudurpashchim']
-
 export function Profile() {
   const { user, updateUser, signOut, prefs, setPrefs, trips, wishlist, reviews, openAuth, notify } = useApp()
+  const { destinations } = usePublicDestinations()
+  const getDestinationBySlug = (slug: string) => destinations.find((item) => item.slug === slug)
   const [name, setName] = useState(user?.name ?? '')
   const [phone, setPhone] = useState(user?.phone ?? '')
-  const [homeCity, setHomeCity] = useState(user?.homeCity ?? '')
-  const [province, setProvince] = useState(user?.province ?? 'Bagmati')
-  const [startPoint, setStartPoint] = useState(user?.startPoint ?? 'kathmandu')
+  const [startPoint, setStartPoint] = useState(prefs.startPoint)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [notifications, setNotifications] = useState(() =>
     loadJSON('notifications', { alerts: true, reminders: true, digest: false }),
@@ -59,7 +57,7 @@ export function Profile() {
   // Drafts and confirmed-but-upcoming trips are plans, not journeys taken yet.
   const planned = trips.filter((trip) => trip.status !== 'completed')
   const visited = completed
-    .map((trip) => getDestination(trip.destinationSlug))
+    .map((trip) => getDestinationBySlug(trip.destinationSlug))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
   const provincesVisited = new Set(visited.map((item) => item.province))
   const totalDays = completed.reduce((sum, trip) => sum + trip.days, 0)
@@ -69,7 +67,7 @@ export function Profile() {
   const reviewCount = reviews.filter((review) => review.author === user.name).length
 
   const saveDetails = () => {
-    updateUser({ name: name.trim() || user.name, phone, homeCity, province, startPoint })
+    updateUser({ name: name.trim() || user.name, phone })
     setPrefs({ startPoint })
     notify('Profile details saved on this device.')
   }
@@ -96,7 +94,7 @@ export function Profile() {
             </Pill>
             <h1 className="mt-2 font-display text-[clamp(1.8rem,4vw,2.8rem)] leading-[1]">{user.name}</h1>
             <p className="mt-1 text-xs text-ink-mute">
-              {user.email} · {user.homeCity}
+              {user.email}
               {user.phone ? ` · ${user.phone}` : ''}
             </p>
           </div>
@@ -140,18 +138,6 @@ export function Profile() {
               <label className="block">
                 <span className="field-label">Phone</span>
                 <input className="field" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+977 …" />
-              </label>
-              <label className="block">
-                <span className="field-label">Home city</span>
-                <input className="field" value={homeCity} onChange={(event) => setHomeCity(event.target.value)} />
-              </label>
-              <label className="block">
-                <span className="field-label">Province</span>
-                <select className="field" value={province} onChange={(event) => setProvince(event.target.value)}>
-                  {PROVINCES.map((item) => (
-                    <option key={item}>{item}</option>
-                  ))}
-                </select>
               </label>
               <label className="block">
                 <span className="field-label">Preferred starting point</span>
@@ -268,7 +254,7 @@ export function Profile() {
             ) : (
               <div className="mt-3 space-y-2">
                 {completed.map((trip) => {
-                  const destination = getDestination(trip.destinationSlug)
+                  const destination = getDestinationBySlug(trip.destinationSlug)
                   return (
                     <Link
                       key={trip.id}
@@ -316,7 +302,7 @@ export function Profile() {
                   <MapPin size={12} /> Starting point
                 </span>
                 <span className="font-medium text-ink">
-                  {ORIGINS.find((origin) => origin.id === user.startPoint)?.name ?? 'Kathmandu'}
+                  {ORIGINS.find((origin) => origin.id === prefs.startPoint)?.name ?? 'Kathmandu'}
                 </span>
               </div>
             </div>

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, Check, Compass, Filter, Heart, RotateCcw, Search, Sparkles, X, type LucideIcon } from 'lucide-react'
 import type { Category, Difficulty } from '../types'
 import { CATEGORIES } from '../data/taxonomy'
-import { DESTINATIONS, getDestination } from '../data/destinations'
 import { usePublicDestinations } from '../lib/publicDestinations'
 import { useApp } from '../context/AppContext'
 import { DestinationCard, MiniDestination } from '../components/DestinationCard'
@@ -91,7 +90,7 @@ export function Explore() {
   const [sort, setSort] = useState<Sort>('recommended')
   const [showFilters, setShowFilters] = useState(false)
   /** Only while the live catalog is still the bundled fallback, and only if it is slow. */
-  const showCatalogSkeleton = useDelayedFlag(destinationsLoading && destinations === DESTINATIONS, 180)
+  const showCatalogSkeleton = useDelayedFlag(destinationsLoading && destinations.length === 0, 180)
 
   useEffect(() => {
     if (!destinationsLoading) {
@@ -102,13 +101,24 @@ export function Explore() {
     return () => window.clearTimeout(timer)
   }, [destinationsLoading])
 
-  const paramString = params.toString()
+  // Only the params this page owns may rewrite its state, and only when they
+  // actually changed: an unrelated param (compare tray, for example) must not
+  // wipe a search the traveller is still typing.
+  const ownedParamKey = [
+    params.get('q') ?? '',
+    params.get('category') ?? '',
+    params.get('gems') ?? '',
+    params.get('season') ?? '',
+  ].join('\u0000')
+  const syncedParamKey = useRef(ownedParamKey)
   useEffect(() => {
+    if (syncedParamKey.current === ownedParamKey) return
+    syncedParamKey.current = ownedParamKey
     setQuery(params.get('q') ?? '')
     setCategory((params.get('category') as Category) ?? 'all')
     setGemsOnly(params.get('gems') === '1')
     setSeasonOnly(params.get('season') === '1')
-  }, [paramString, params])
+  }, [ownedParamKey, params])
 
   const results = useMemo(() => {
     const term = query.trim().toLowerCase()
@@ -166,8 +176,8 @@ export function Explore() {
   }, [budgetBand, category, destinations, difficulty, durationBand, gemsOnly, month, query, savedOnly, seasonOnly, sort, wishlist])
 
   const recent = getRecent()
-    .map(getDestination)
-    .filter((d): d is NonNullable<typeof d> => Boolean(d) && destinations.some((item) => item.slug === d!.slug))
+    .map((slug) => destinations.find((item) => item.slug === slug))
+    .filter((d): d is NonNullable<typeof d> => Boolean(d))
     .slice(0, 4)
 
   const normalizedQuery = query.trim().toLowerCase()

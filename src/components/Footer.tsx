@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Heart } from 'lucide-react'
+import { Heart } from 'lucide-react'
 import logoFull from '../assets/logo.png'
+import { useAuth } from '../context/AuthContext'
 import { CATEGORIES } from '../data/taxonomy'
 
-const COLUMNS = [
+type FooterLink = { label: string; to: string; authOnly?: boolean }
+
+const COLUMNS: Array<{ title: string; links: FooterLink[] }> = [
   {
     title: 'Explore',
     links: [
@@ -17,7 +20,7 @@ const COLUMNS = [
     title: 'Plan',
     links: [
       { label: 'Plan your yatra', to: '/plan' },
-      { label: 'Budget planner', to: '/budget' },
+      { label: 'Budget planner', to: '/budget', authOnly: true },
       { label: 'Compare destinations', to: '/explore?compare=1' },
       { label: 'Mero Yatra', to: '/mero-yatra' },
     ],
@@ -34,6 +37,8 @@ const COLUMNS = [
 ]
 
 export function Footer() {
+  const { user } = useAuth()
+
   return (
     <footer className="no-print mt-24 border-t border-line bg-paper-2/60">
       <div className="container-page py-14">
@@ -43,7 +48,7 @@ export function Footer() {
               <img src={logoFull} alt="PathYatra — Let the path find you" className="w-44" />
             </Link>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-ink-soft">
-              A Nepal-first travel companion. Discover the country, plan within a real budget, and carry the plan with
+              A Nepal-first travel companion. Discover the country, shape honest itineraries, and carry your plans with
               you before, during and after the journey.
             </p>
             <p className="mt-5 flex items-center gap-1.5 text-[11px] text-ink-mute">
@@ -51,23 +56,26 @@ export function Footer() {
             </p>
           </div>
 
-          {COLUMNS.map((column) => (
-            <div key={column.title}>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">{column.title}</p>
-              <ul className="mt-3 space-y-2">
-                {column.links.map((link) => (
-                  <li key={link.label}>
-                    <Link
-                      to={link.to}
-                      className="inline-flex items-center gap-1 text-sm text-ink-soft transition hover:text-pine"
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          {COLUMNS.map((column) => {
+            const visibleLinks = column.links.filter((link) => !link.authOnly || Boolean(user))
+            return (
+              <div key={column.title}>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">{column.title}</p>
+                <ul className="mt-3 space-y-2">
+                  {visibleLinks.map((link) => (
+                    <li key={link.label}>
+                      <Link
+                        to={link.to}
+                        className="inline-flex items-center gap-1 text-sm text-ink-soft transition hover:text-pine"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
         </div>
 
         <div className="mt-12 grid gap-6 border-t border-line pt-8 lg:grid-cols-[1fr_auto]">
@@ -88,15 +96,17 @@ export function Footer() {
               that has no image yet. Reviews are community contributions unless a reliable verification method exists.
             </p>
           </div>
-          <div className="flex flex-wrap items-start gap-2">
-            {CATEGORIES.map((category) => (
-              <Link
-                key={category.id}
-                to={`/explore?category=${category.id}`}
-                className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-[11px] text-ink-soft transition hover:border-pine-3 hover:text-pine"
-              >
-                {category.short} <ArrowUpRight size={11} />
-              </Link>
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-1.5">
+            {CATEGORIES.map((category, index) => (
+              <span key={category.id} className="flex items-center gap-1">
+                {index > 0 && <span className="text-line">·</span>}
+                <Link
+                  to={`/explore?category=${category.id}`}
+                  className="text-[11px] text-ink-soft transition hover:text-pine"
+                >
+                  {category.short}
+                </Link>
+              </span>
             ))}
           </div>
         </div>

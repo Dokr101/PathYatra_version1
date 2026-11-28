@@ -4,9 +4,18 @@ import { MY_LOCATION_ID, MY_LOCATION_NAME } from './geolocation'
 import type { PlanStage, TripBlock, TripDay, TripPlan } from '../types'
 
 const STATUS: Record<string, PlanStage> = {
+  DRAFT: 'draft',
+  UPCOMING: 'upcoming',
+  COMPLETED: 'completed',
   draft: 'draft',
   upcoming: 'upcoming',
   completed: 'completed',
+}
+
+const SERVER_STATUS: Record<PlanStage, 'DRAFT' | 'UPCOMING' | 'COMPLETED'> = {
+  draft: 'DRAFT',
+  upcoming: 'UPCOMING',
+  completed: 'COMPLETED',
 }
 
 const SLOTS: TripBlock['time'][] = ['Morning', 'Afternoon', 'Evening']
@@ -43,7 +52,7 @@ export function planToItineraryBody(plan: TripPlan) {
     endDate: addDays(plan.startDate, Math.max(1, plan.days) - 1),
     numTravelers: plan.travelers,
     totalBudget: plan.budget,
-    status: plan.status,
+    status: SERVER_STATUS[plan.status],
     clientPlan: JSON.stringify(plan),
     days: plan.itinerary.slice(0, 60).map((day) => ({
       dayNumber: Math.max(1, day.index),

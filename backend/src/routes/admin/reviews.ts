@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { prisma } from '../../lib/prisma.js'
 import { ApiError, asyncHandler, parseBody } from '../../lib/api-error.js'
-import { param } from '../../lib/params.js'
+import { z } from 'zod'
+import { filterParam, param } from '../../lib/params.js'
 import { reviewModerationSchema } from '../../schemas/admin.js'
 import {
   listMeta,
@@ -14,6 +15,9 @@ import { getUserId } from '../../middleware/auth.js'
 
 export const adminReviewsRouter = Router()
 
+const REVIEW_STATUSES = ['PENDING', 'APPROVED', 'HIDDEN'] as const
+const reviewStatusSchema = z.enum(REVIEW_STATUSES)
+
 const include = {
   user: { select: { id: true, fullName: true, email: true } },
   destination: { select: { id: true, name: true, slug: true } },
@@ -24,7 +28,7 @@ adminReviewsRouter.get(
   asyncHandler(async (req, res) => {
     const page = pagination(req)
     const q = searchTerm(req)
-    const status = queryString(req, 'status')
+    const status = filterParam(reviewStatusSchema, queryString(req, 'status'), 'review status', REVIEW_STATUSES)
     const destinationId = queryString(req, 'destinationId')
 
     const baseWhere = {
@@ -41,7 +45,7 @@ adminReviewsRouter.get(
     }
     const where = {
       ...baseWhere,
-      ...(status ? { status: status as 'PENDING' | 'APPROVED' | 'HIDDEN' } : {}),
+      ...(status ? { status } : {}),
     }
 
     const [items, total, counts] = await Promise.all([

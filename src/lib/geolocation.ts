@@ -53,6 +53,69 @@ export function approximateCoordinate(value: number): number {
 }
 
 /**
+ * If the place name cannot be resolved (offline, provider down, middle of
+ * nowhere), name the fix after the nearest known origin city so no surface
+ * ever shows a bare "live location".
+ */
+export function nearestOriginLabel(lat: number, lng: number): { label: string; district: string } {
+  let best = ORIGINS[0]
+  let bestKm = Infinity
+  for (const origin of ORIGINS) {
+    const dLat = ((origin.lat - lat) * Math.PI) / 180
+    const dLng = ((origin.lng - lng) * Math.PI) / 180
+    const h =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((lat * Math.PI) / 180) *
+        Math.cos((origin.lat * Math.PI) / 180) *
+        Math.sin(dLng / 2) ** 2
+    const km = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)))
+    if (km < bestKm) {
+      bestKm = km
+      best = origin
+    }
+  }
+  return { label: `Near ${best.name}`, district: best.district }
+}
+
+/**
+ * The resolved name is cached per tab, keyed by the same rounded coordinates a
+ * draft persists, so a mid-wizard refresh restores the name without a second
+ * network call. Coordinates are never written to prefs or localStorage.
+ */
+const geoLabelKey = (lat: number, lng: number) =>
+  `geo-label:${approximateCoordinate(lat)},${approximateCoordinate(lng)}`
+
+export function cacheGeoLabel(
+  lat: number,
+  lng: number,
+  place: { label: string; district: string },
+): void {
+  try {
+    window.sessionStorage.setItem(geoLabelKey(lat, lng), JSON.stringify(place))
+  } catch {
+    /* blocked storage: the label simply resolves again next time */
+  }
+}
+
+export function readCachedGeoLabel(
+  lat: number,
+  lng: number,
+): { label: string; district: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(geoLabelKey(lat, lng))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { label?: unknown; district?: unknown }
+    if (typeof parsed.label !== 'string' || !parsed.label.trim()) return null
+    return {
+      label: parsed.label,
+      district: typeof parsed.district === 'string' ? parsed.district : '',
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
  * One-shot fix, wrapped as a promise. Only call this from a user gesture: the
  * browser's permission prompt must follow a click, never a page load.
  */
@@ -99,8 +162,19 @@ export function requestCurrentLocation(): Promise<GeoFix> {
  * A GPS origin has no district, so `isLocalTrip()` treats it as "not local" and
  * the plan keeps its travel day. That is the intended behaviour.
  */
-export function myLocationOrigin(lat: number, lng: number, label?: string): Origin {
-  return { id: MY_LOCATION_ID, name: label?.trim() || MY_LOCATION_NAME, district: '', lat, lng }
+export function myLocationOrigin(
+  lat: number,
+  lng: number,
+  label?: string,
+  district = '',
+): Origin {
+  return {
+    id: MY_LOCATION_ID,
+    name: label?.trim() || MY_LOCATION_NAME,
+    district,
+    lat,
+    lng,
+  }
 }
 
 /**

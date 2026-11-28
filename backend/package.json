@@ -13,7 +13,7 @@
     "prebuild": "npm run clean",
     "build": "tsc -p tsconfig.build.json",
     "start": "node --max-old-space-size=512 dist/server.js",
-    "test": "BCRYPT_ROUNDS=10 node --import tsx --test src/routes/auth.login.test.ts src/lib/__tests__/jwt.test.ts",
+    "test": "BCRYPT_ROUNDS=10 node --experimental-test-module-mocks --import tsx --test src/routes/auth.login.test.ts src/lib/__tests__/jwt.test.ts src/schemas/itinerary.test.ts src/routes/api.integration.test.ts src/routes/admin/media.upload.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "bash ../scripts/pre-migrate-backup.sh && prisma migrate dev",
     "prisma:studio": "prisma studio",

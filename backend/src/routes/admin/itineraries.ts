@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { prisma } from '../../lib/prisma.js'
 import { ApiError, asyncHandler, parseBody } from '../../lib/api-error.js'
-import { param } from '../../lib/params.js'
+import { z } from 'zod'
+import { filterParam, param } from '../../lib/params.js'
 import { templateSchema, templateDaysSchema } from '../../schemas/admin.js'
 import {
   listMeta,
@@ -14,6 +15,9 @@ import {
 import { getUserId } from '../../middleware/auth.js'
 
 export const adminItinerariesRouter = Router()
+
+const CONTENT_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const
+const contentStatusSchema = z.enum(CONTENT_STATUSES)
 
 const include = {
   destination: { select: { id: true, name: true, slug: true } },
@@ -29,12 +33,17 @@ adminItinerariesRouter.get(
     const page = pagination(req)
     const q = searchTerm(req)
     const destinationId = queryString(req, 'destinationId')
-    const status = queryString(req, 'status')
+    const status = filterParam(
+      contentStatusSchema,
+      queryString(req, 'status'),
+      'content status',
+      CONTENT_STATUSES,
+    )
 
     const where = {
       ...(q ? { OR: [{ title: { contains: q } }, { summary: { contains: q } }] } : {}),
       ...(destinationId ? { destinationId } : {}),
-      ...(status ? { status: status as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' } : {}),
+      ...(status ? { status } : {}),
     }
 
     const [items, total] = await Promise.all([

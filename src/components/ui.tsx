@@ -54,14 +54,15 @@ export function Pill({
   className,
 }: {
   children: ReactNode
-  tone?: 'neutral' | 'pine' | 'saffron' | 'marigold' | 'clay' | 'outline'
+  tone?: 'neutral' | 'pine' | 'saffron' | 'marigold' | 'gold' | 'clay' | 'outline'
   className?: string
 }) {
   const tones = {
     neutral: 'bg-paper-2 text-ink-soft border-transparent',
     pine: 'bg-pine text-paper border-transparent',
     saffron: 'bg-saffron-soft text-clay border-transparent',
-    marigold: 'bg-accent-soft text-accent border-transparent',
+    marigold: 'bg-gold-soft text-[#b97300] border-transparent',
+    gold: 'bg-gold-soft text-[#b97300] border-transparent',
     clay: 'bg-[#f3dcd4] text-clay border-transparent',
     outline: 'bg-transparent text-ink-soft border-line',
   }

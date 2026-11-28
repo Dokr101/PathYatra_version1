@@ -24,6 +24,20 @@ const daySchema = z.object({
   stops: z.array(stopSchema).max(50).optional(),
 })
 
+const numTravelersSchema = z.coerce
+  .number()
+  .int()
+  .min(1, 'At least one traveller is required')
+  .max(50, 'Traveller count is too high')
+
+const statusSchema = z.enum(['DRAFT', 'UPCOMING', 'COMPLETED'])
+
+/**
+ * The shared field set deliberately has no defaults. A default on a field that
+ * a PATCH omits would be materialized by zod even through `.partial()`, silently
+ * resetting a 5-traveller completed trip to 1 traveller and "draft". Defaults
+ * belong only to the create schema, below.
+ */
 const itineraryFields = z.object({
   destinationId: z.string().min(1).optional(),
   destinationSlug: z.string().min(1).optional(),
@@ -31,23 +45,23 @@ const itineraryFields = z.object({
   startingPoint: z.string().trim().max(140).nullish(),
   startDate: nullableDate,
   endDate: nullableDate,
-  numTravelers: z.coerce
-    .number()
-    .int()
-    .min(1, 'At least one traveller is required')
-    .max(50, 'Traveller count is too high')
-    .default(1),
+  numTravelers: numTravelersSchema,
   totalBudget: money.nullish(),
-  status: z.enum(['draft', 'upcoming', 'completed']).default('draft'),
+  status: statusSchema,
   /** JSON blob of the rich client plan; the server stores it verbatim. */
   clientPlan: z.string().max(200000).nullish(),
   days: z.array(daySchema).max(60).optional(),
 })
 
-export const createItinerarySchema = itineraryFields.refine(
-  (value) => Boolean(value.destinationId || value.destinationSlug),
-  { message: 'Choose a destination', path: ['destinationId'] },
-)
+export const createItinerarySchema = itineraryFields
+  .extend({
+    numTravelers: numTravelersSchema.default(1),
+    status: statusSchema.default('DRAFT'),
+  })
+  .refine((value) => Boolean(value.destinationId || value.destinationSlug), {
+    message: 'Choose a destination',
+    path: ['destinationId'],
+  })
 
 export const updateItinerarySchema = itineraryFields.partial()
 

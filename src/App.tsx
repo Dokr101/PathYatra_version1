@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { CheckCircle2, Menu, WifiOff } from 'lucide-react'
 import { useApp } from './context/AppContext'
+import { useToast } from './context/ToastContext'
 import { TravellerSidebar } from './components/Nav'
 import { Footer } from './components/Footer'
 import { AuthModal } from './components/AuthModal'
@@ -87,7 +88,7 @@ function ScrollToTop() {
 }
 
 function Toast() {
-  const { toast } = useApp()
+  const { toast } = useToast()
   const [displayToast, setDisplayToast] = useState(toast)
   const [exiting, setExiting] = useState(false)
 
@@ -229,14 +230,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      {/* Once per browser session, above every route and overlay. */}
+      {/* Every full page load (refresh included), above every route and overlay.
+          Route changes never replay it: the component only mounts with the app. */}
       <IntroLogo logoSrc={logo} />
       <NetworkStatus />
       <ScrollToTop />
       {/* A failed chunk or render throw must not blank the app: the boundary
           shows a reload/home escape hatch, and a route change clears it. */}
       <ErrorBoundary resetKey={location.pathname} scope="app">
-        <Suspense fallback={<PageSkeleton label="Loading admin" />}>
+        <Suspense fallback={<PageSkeleton label="Loading page" />}>
           <Routes>
           {/* Landing page — standalone layout with its own lightweight header */}
           <Route

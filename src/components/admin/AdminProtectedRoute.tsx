@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { ShieldX } from 'lucide-react'
-import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
 import { Link } from 'react-router-dom'
 import { Skeleton } from '../ui'
 
@@ -12,7 +12,7 @@ import { Skeleton } from '../ui'
  * separate admin sign-in screen.
  */
 export function AdminProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, authReady } = useApp()
+  const { user, authReady } = useAuth()
   const location = useLocation()
 
   /**

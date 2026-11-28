@@ -30,6 +30,14 @@ const heroFiles = import.meta.glob('../assets/destinations/everest-base-camp-[0-
 
 const heroSources = groupPhotoFiles(heroFiles)['everest-base-camp']
 
+const editorialHeroFiles = import.meta.glob('../assets/destinations/ghandruk-[0-9]*.{webp,jpg}', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>
+
+const editorialHeroSources = groupPhotoFiles(editorialHeroFiles)['ghandruk']
+
 function photoFrom(
   sources: { webp: Record<number, string>; jpg: Record<number, string> } | undefined,
   size: { width: number; height: number } | undefined,
@@ -50,6 +58,10 @@ function photoFrom(
 
 export const heroPhoto: DestinationPhoto | undefined = photoFrom(heroSources, sizes['everest-base-camp'])
 export const heroImage = heroPhoto?.src ?? ''
+export const editorialHeroPhoto: DestinationPhoto | undefined = photoFrom(
+  editorialHeroSources,
+  sizes['ghandruk'],
+)
 
 /**
  * Media policy: every published destination carries a real photograph, so Home,
@@ -81,7 +93,9 @@ const PHOTO_STEMS: Record<string, string> = {
 }
 
 const CATEGORY_STEMS: Record<Category, string> = {
-  adventure: 'everest-base-camp',
+  // The hero already shows Everest, so the adventure showcase uses the
+  // Annapurna trail: same high-country story, a second composition.
+  adventure: 'annapurna-circuit',
   sacred: 'kathmandu-heritage',
   lakes: 'pokhara',
   wildlife: 'chitwan',

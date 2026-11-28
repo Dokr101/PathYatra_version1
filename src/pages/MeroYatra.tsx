@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import type { TripPlan, TripSyncState } from '../types'
 import { useApp } from '../context/AppContext'
-import { getDestination } from '../data/destinations'
+import { useDestinationBySlug, usePublicDestinations } from '../lib/publicDestinations'
 import { ORIGINS } from '../data/taxonomy'
 import { resolveOrigin } from '../lib/geolocation'
 import { generateTrip } from '../lib/itinerary'
@@ -31,7 +31,7 @@ import { copyText, shareLink } from '../lib/share'
 import { addDays, cx, formatDateRange, npr, todayISO } from '../lib/format'
 import { DestinationCard } from '../components/DestinationCard'
 import { DestinationCardSkeleton, TripCardSkeleton } from '../components/CardSkeletons'
-import { staggerDelay, useDelayedFlag } from '../lib/motion'
+import { staggerDelay } from '../lib/motion'
 import { EmptyState, Modal, Pill, Stat } from '../components/ui'
 import { DestinationImage } from '../components/DestinationImage'
 import { ScenicArt } from '../components/ScenicArt'
@@ -82,7 +82,7 @@ function SyncBadge({ state = 'local' }: { state?: TripSyncState }) {
 
 function TripCard({ trip, onDelete }: { trip: TripPlan; onDelete: (trip: TripPlan) => void }) {
   const { duplicateTrip, setTripStatus, notify } = useApp()
-  const destination = getDestination(trip.destinationSlug)
+  const destination = useDestinationBySlug(trip.destinationSlug)
   const origin = resolveOrigin(trip.originId, trip.originLabel, trip.originLat, trip.originLng)
 
   if (!destination) return null
@@ -192,6 +192,7 @@ export function MeroYatra() {
   const {
     user,
     trips,
+    tripsSyncing,
     wishlist,
     openAuth,
     deleteTrip,
@@ -202,8 +203,14 @@ export function MeroYatra() {
     retryWishlistSync,
     authReady,
   } = useApp()
-  /** Account trips and wishlist merge in after the session check, so wait rather than flash an empty tab. */
-  const showAccountSkeleton = useDelayedFlag(!authReady, 180)
+  /**
+   * Account trips and wishlist merge in after the session check, so an empty
+   * tab would lie. Checking the flags directly (not a delayed copy) means the
+   * skeleton is the first thing a returning traveller sees, never a false
+   * "Nothing here yet".
+   */
+  const accountLoading = !authReady || tripsSyncing
+  const { destinations: catalog } = usePublicDestinations()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const initialTab = params.get('tab') as Tab | null
@@ -216,6 +223,15 @@ export function MeroYatra() {
     initialTab && TABS.some((item) => item.id === initialTab) ? initialTab : fallbackTab,
   )
   const [deleting, setDeleting] = useState<TripPlan | null>(null)
+
+  // The URL owns the visible tab after mount too, so a sidebar link to
+  // /mero-yatra?tab=favorites changes the tab while the page is open.
+  const tabParam = params.get('tab')
+  useEffect(() => {
+    if (!tabParam) return
+    const next = TABS.find((item) => item.id === tabParam)
+    if (next && next.id !== tab) setTab(next.id)
+  }, [tabParam, tab])
 
   if (!user) {
     return (
@@ -259,9 +275,13 @@ export function MeroYatra() {
   )
   const upcoming = trips.filter((trip) => trip.status === 'upcoming')
   const completed = trips.filter((trip) => trip.status === 'completed')
-  const favoriteDestinations = wishlist.map(getDestination).filter((item): item is NonNullable<typeof item> => Boolean(item))
+  const destinationFor = (slug: string) =>
+    catalog.find((item) => item.slug === slug)
+  const favoriteDestinations = wishlist
+    .map(destinationFor)
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
   const provinces = new Set(
-    completed.map((trip) => getDestination(trip.destinationSlug)?.province).filter(Boolean),
+    completed.map((trip) => destinationFor(trip.destinationSlug)?.province).filter(Boolean),
   )
 
   const changeTab = (next: Tab) => {
@@ -270,7 +290,7 @@ export function MeroYatra() {
   }
 
   const loadSample = () => {
-    const destination = getDestination('pokhara')
+    const destination = destinationFor('pokhara') ?? catalog[0]
     if (!destination) return
     const plan = generateTrip({
       destination,
@@ -372,7 +392,13 @@ export function MeroYatra() {
         ) : null}
 
         {tab === 'favorites' ? (
-          favoriteDestinations.length === 0 ? (
+          accountLoading && favoriteDestinations.length === 0 ? (
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+              {[0, 1, 2].map((item) => (
+                <DestinationCardSkeleton key={item} />
+              ))}
+            </div>
+          ) : favoriteDestinations.length === 0 ? (
             <EmptyState
               icon={<Heart size={20} />}
               title="No favourites yet"
@@ -383,12 +409,6 @@ export function MeroYatra() {
                 </Link>
               }
             />
-          ) : showAccountSkeleton && favoriteDestinations.length === 0 ? (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-              {[0, 1, 2].map((item) => (
-                <DestinationCardSkeleton key={item} />
-              ))}
-            </div>
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {favoriteDestinations.map((destination, index) => (
@@ -400,6 +420,12 @@ export function MeroYatra() {
               ))}
             </div>
           )
+        ) : accountLoading && filtered.length === 0 ? (
+          <div className="space-y-2.5" aria-hidden="true">
+            {[0, 1].map((item) => (
+              <TripCardSkeleton key={item} />
+            ))}
+          </div>
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<FileText size={20} />}
@@ -428,12 +454,6 @@ export function MeroYatra() {
               </div>
             }
           />
-        ) : showAccountSkeleton && filtered.length === 0 ? (
-          <div className="space-y-2.5" aria-hidden="true">
-            {[0, 1].map((item) => (
-              <TripCardSkeleton key={item} />
-            ))}
-          </div>
         ) : (
           <div className="space-y-2.5">
             {filtered.map((trip) => (
@@ -444,14 +464,16 @@ export function MeroYatra() {
       </div>
 
       {tab === 'saved' && trips.length > 0 ? (
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <Link to="/budget" className="rounded-2xl border border-line bg-white/50 p-4 transition hover:border-pine-3">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
-              <Layers size={11} /> Next step
-            </p>
-            <p className="mt-1.5 text-xs font-medium text-ink">Price another route</p>
-            <p className="mt-0.5 text-[11px] text-ink-mute">Use the standalone budget planner to compare options.</p>
-          </Link>
+        <div className={cx('mt-6 grid gap-3', user ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+          {user ? (
+            <Link to="/budget" className="rounded-2xl border border-line bg-white/50 p-4 transition hover:border-pine-3">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
+                <Layers size={11} /> Next step
+              </p>
+              <p className="mt-1.5 text-xs font-medium text-ink">Price another route</p>
+              <p className="mt-0.5 text-[11px] text-ink-mute">Use the standalone budget planner to compare options.</p>
+            </Link>
+          ) : null}
           <Link to="/explore?gems=1" className="rounded-2xl border border-line bg-white/50 p-4 transition hover:border-pine-3">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">
               <MapPin size={11} /> Add a stop

@@ -10,7 +10,8 @@ import {
   User,
   X,
 } from 'lucide-react'
-import { useApp } from '../context/AppContext'
+import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
 import { generateStrongPassword } from '../lib/password'
 import { safeInternalPath } from '../lib/safePath'
 import { cx } from '../lib/format'
@@ -19,7 +20,8 @@ import { Modal } from './ui'
 import { PasswordRequirements } from './PasswordRequirements'
 
 export function AuthModal() {
-  const { authRequest, closeAuth, signIn, signUp, notify } = useApp()
+  const { authRequest, closeAuth, signIn, signUp } = useAuth()
+  const { notify } = useToast()
   const navigate = useNavigate()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
@@ -86,9 +88,6 @@ export function AuthModal() {
             name,
             email,
             phone: '',
-            homeCity: 'Kathmandu',
-            province: 'Bagmati',
-            startPoint: 'kathmandu',
           },
           password,
         ))

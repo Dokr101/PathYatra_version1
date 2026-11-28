@@ -1,4 +1,4 @@
-import type { DestinationCategory, Origin } from '../types'
+import type { Category, DestinationCategory, Origin } from '../types'
 
 export const CATEGORIES: DestinationCategory[] = [
   {
@@ -30,6 +30,11 @@ export const CATEGORIES: DestinationCategory[] = [
     scene: { kind: 'jungle', sky: 'alpine', seed: 51 },
   },
 ]
+
+export const CATEGORY_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<
+  Category,
+  DestinationCategory
+>
 
 export const ORIGINS: Origin[] = [
   { id: 'kathmandu', name: 'Kathmandu', district: 'Kathmandu', lat: 27.7172, lng: 85.324 },

@@ -3,11 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BadgeCheck, Clock, HardDrive, MapPin, MessageSquarePlus, Star, ThumbsUp } from 'lucide-react'
 import type { Review } from '../types'
 import { useApp } from '../context/AppContext'
-import { DESTINATIONS, getDestination } from '../data/destinations'
-import { GUIDES } from '../data/content'
+import { usePublicDestinations } from '../lib/publicDestinations'
+import { GUIDES, SEED_REVIEWS } from '../data/content'
 import { useDestinationReviews } from '../lib/publicReviews'
 import { cx, formatDate, npr, initials, todayISO } from '../lib/format'
 import { Modal, Pill, Rating, SectionHeading } from '../components/ui'
+
+const SEED_REVIEW_IDS = new Set(SEED_REVIEWS.map((review) => review.id))
 
 const CATEGORIES: Array<Review['category'] | 'All'> = [
   'All',
@@ -31,6 +33,8 @@ export function Reviews() {
     retryReviewsSync,
   } = useApp()
   const [params] = useSearchParams()
+  const { destinations } = usePublicDestinations()
+  const getDestinationBySlug = (slug: string) => destinations.find((item) => item.slug === slug)
   const destinationFilter = params.get('destination')
   // The API pages reviews; 50 is its maximum page size, and this list is
   // filtered and sorted client-side.
@@ -49,7 +53,7 @@ export function Reviews() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [rating, setRating] = useState(5)
-  const [subject, setSubject] = useState(destinationFilter ? getDestination(destinationFilter)?.name ?? '' : '')
+  const [subject, setSubject] = useState(destinationFilter ? getDestinationBySlug(destinationFilter)?.name ?? '' : '')
   const [reviewCategory, setReviewCategory] = useState<Review['category']>('Destination')
   const [text, setText] = useState('')
   const [spend, setSpend] = useState('')
@@ -75,23 +79,34 @@ export function Reviews() {
     return list
   }, [allReviews, category, destinationFilter, query, sort])
 
-  const average = allReviews.length ? allReviews.reduce((sum, review) => sum + review.rating, 0) / allReviews.length : 0
+  // Every summary number must describe the same array as the list: a count from
+  // all reviews with a bar width from a smaller set can disagree and exceed 100%.
+  const summaryReviews = useMemo(
+    () =>
+      destinationFilter
+        ? allReviews.filter((review) => review.destinationSlug === destinationFilter)
+        : allReviews,
+    [allReviews, destinationFilter],
+  )
+  const average = summaryReviews.length
+    ? summaryReviews.reduce((sum, review) => sum + review.rating, 0) / summaryReviews.length
+    : 0
   const distribution = [5, 4, 3, 2, 1].map((star) => ({
     star,
-    count: allReviews.filter((review) => review.rating === star).length,
+    count: summaryReviews.filter((review) => review.rating === star).length,
   }))
-  const filterDestination = destinationFilter ? getDestination(destinationFilter) : undefined
+  const filterDestination = destinationFilter ? getDestinationBySlug(destinationFilter) : undefined
 
   const openForm = () => setOpen(true)
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     if (!text.trim() || !subject.trim()) return
-    const destination = getDestination(reviewDestination)
+    const destination = getDestinationBySlug(reviewDestination)
     if (!destination) return
     void submitReview({
       author: user?.name ?? 'Guest traveller',
-      home: user?.homeCity ?? '',
+      home: '',
       category: reviewCategory,
       subject: subject.trim(),
       destinationSlug: destination.slug,
@@ -173,7 +188,7 @@ export function Reviews() {
               <p className="font-display text-5xl leading-none text-ink">{average.toFixed(1)}</p>
               <div className="pb-1">
                 <Rating value={average} size={14} />
-                <p className="mt-1 text-[11px] text-ink-mute">{reviews.length} community reviews</p>
+                <p className="mt-1 text-[11px] text-ink-mute">{summaryReviews.length} community reviews</p>
               </div>
             </div>
             <div className="mt-4 space-y-1.5">
@@ -184,7 +199,9 @@ export function Reviews() {
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper-2">
                     <div
                       className="h-full rounded-full bg-marigold"
-                      style={{ width: `${reviews.length ? (row.count / reviews.length) * 100 : 0}%` }}
+                      style={{
+                        width: `${summaryReviews.length ? (row.count / summaryReviews.length) * 100 : 0}%`,
+                      }}
                     />
                   </div>
                   <span className="w-4 text-right text-[11px] text-ink-mute">{row.count}</span>
@@ -244,10 +261,14 @@ export function Reviews() {
               </button>
             ) : null}
           </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-ink-mute">
+            Rows marked <strong className="font-medium text-ink-soft">Sample</strong> are bundled illustrations of
+            the review format, not community submissions.
+          </p>
 
           <div className="mt-3 space-y-2.5">
             {filtered.map((review) => {
-              const destination = getDestination(review.destinationSlug)
+              const destination = getDestinationBySlug(review.destinationSlug)
               const voted = votedReviews.includes(review.id)
               return (
                 <article key={review.id} className="rounded-2xl border border-line bg-white/55 p-4">
@@ -278,9 +299,15 @@ export function Reviews() {
                             · {destination.district}
                           </Link>
                         ) : null}
-                        <span className="rounded-full bg-paper-2 px-2 py-0.5 text-[11px] uppercase tracking-wide text-ink-mute">
-                          Community
-                        </span>
+                        {SEED_REVIEW_IDS.has(review.id) ? (
+                          <span className="rounded-full border border-line bg-paper-2 px-2 py-0.5 text-[11px] uppercase tracking-wide text-ink-mute">
+                            Sample
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-paper-2 px-2 py-0.5 text-[11px] uppercase tracking-wide text-ink-mute">
+                            Community
+                          </span>
+                        )}
                         {review.status === 'pending' && review.syncState === 'synced' ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-marigold/40 bg-marigold/15 px-2 py-0.5 text-[11px] font-medium text-[#7a5410]">
                             <Clock size={9} /> Pending moderation
@@ -430,11 +457,11 @@ export function Reviews() {
             <span className="field-label">Destination or place</span>
             <select className="field" value={reviewDestination} required onChange={(event) => {
               setReviewDestination(event.target.value)
-              const match = getDestination(event.target.value)
+              const match = getDestinationBySlug(event.target.value)
               if (match) setSubject(match.name)
             }}>
               <option value="">Choose a destination</option>
-              {DESTINATIONS.map((destination) => (
+              {destinations.map((destination) => (
                 <option key={destination.slug} value={destination.slug}>
                   {destination.name}
                 </option>

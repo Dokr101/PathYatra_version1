@@ -4,7 +4,7 @@ import { ExternalLink, Menu } from 'lucide-react'
 import { AdminSidebar, ADMIN_NAV } from './AdminSidebar'
 import { PageSkeleton } from '../PageSkeleton'
 import { ErrorBoundary } from '../ErrorBoundary'
-import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
 import { loadJSON, saveJSON } from '../../lib/storage'
 
 function currentLabel(pathname: string): string {
@@ -24,7 +24,7 @@ export function AdminLayout() {
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => loadJSON('admin-sidebar-collapsed', false))
   const [sidebarHovered, setSidebarHovered] = useState(false)
-  const { user } = useApp()
+  const { user } = useAuth()
   const location = useLocation()
 
   useEffect(() => saveJSON('admin-sidebar-collapsed', collapsed), [collapsed])

@@ -16,11 +16,11 @@ import {
   X,
 } from 'lucide-react'
 import logoMark from '../assets/logo-mark.png'
-import { searchDestinations } from '../data/destinations'
+import { CATEGORY_MAP } from '../data/taxonomy'
+import { searchDestinationsFromList, usePublicDestinations } from '../lib/publicDestinations'
 import { useApp } from '../context/AppContext'
 import { cx } from '../lib/format'
 import { DestinationImage } from './DestinationImage'
-import { CATEGORY_MAP } from '../data/destinations'
 import { Modal } from './ui'
 
 const LINKS = [
@@ -110,7 +110,10 @@ export function TravellerSidebar({
     return () => window.clearTimeout(timer)
   }, [searchOpen, searchMounted])
 
-  const results = query.trim() ? searchDestinations(query).slice(0, 6) : searchDestinations('').slice(0, 4)
+  const { destinations } = usePublicDestinations()
+  const results = query.trim()
+    ? searchDestinationsFromList(destinations, query).slice(0, 6)
+    : destinations.slice(0, 4)
 
   const logout = () => {
     setConfirmLogout(false)
@@ -425,7 +428,7 @@ export function TravellerSidebar({
             </div>
             <div className="flex items-center justify-between border-t border-line bg-paper-2/50 px-5 py-2.5 text-[11px] text-ink-mute">
               <span className="flex items-center gap-1.5">
-                <MapIcon size={12} /> {results.length} of {searchDestinations('').length} destinations
+                <MapIcon size={12} /> {results.length} of {destinations.length} destinations
               </span>
               <span>Esc to close</span>
             </div>

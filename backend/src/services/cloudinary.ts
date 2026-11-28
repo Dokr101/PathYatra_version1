@@ -50,6 +50,9 @@ export async function uploadImage(
   const timestamp = String(Math.floor(Date.now() / 1000))
   const signParams: Record<string, string> = { folder, timestamp }
   if (options.publicId) signParams.public_id = options.publicId
+  // Cloudinary validates the signature over every parameter it receives, so a
+  // signed upload that also sends `context` must include it in the signature.
+  if (options.altText) signParams.context = `alt=${options.altText}`
 
   const form = new FormData()
   form.append('file', new Blob([new Uint8Array(buffer)]), 'upload')
@@ -57,7 +60,7 @@ export async function uploadImage(
   form.append('timestamp', timestamp)
   form.append('folder', folder)
   if (options.publicId) form.append('public_id', options.publicId)
-  if (options.altText) form.append('context', `alt=${options.altText}`)
+  if (options.altText) form.append('context', signParams.context)
   form.append('signature', signature(signParams, apiSecret))
 
   let response: Response

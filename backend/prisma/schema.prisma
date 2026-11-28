@@ -51,11 +51,10 @@ enum TravelInfoStatus {
   GENERAL_GUIDANCE
 }
 
-/// Lowercase because these values were already stored as plain strings.
 enum ItineraryStatus {
-  draft
-  upcoming
-  completed
+  DRAFT
+  UPCOMING
+  COMPLETED
 }
 
 model User {
@@ -290,7 +289,7 @@ model Itinerary {
   endDate       DateTime?
   numTravelers  Int             @default(1)
   totalBudget   Decimal?
-  status        ItineraryStatus @default(draft)
+  status        ItineraryStatus @default(DRAFT)
   /// Rich client plan (route, costs, packing, notes) that has no relational home.
   clientPlan    String?
   createdAt     DateTime        @default(now())

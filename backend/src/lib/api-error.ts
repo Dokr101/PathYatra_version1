@@ -88,6 +88,17 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       res.status(404).json({ error: 'Not found' })
       return
     }
+    if (err.code === 'P2003') {
+      res.status(409).json({ error: 'That change conflicts with a related record' })
+      return
+    }
+  }
+
+  // A value Prisma cannot accept (for example an unvalidated enum filter) is a
+  // client error, not a server fault; never turn it into a 500.
+  if (err instanceof Prisma.PrismaClientValidationError) {
+    res.status(400).json({ error: 'Invalid filter or field value' })
+    return
   }
 
   // Sentry groups the failure; the log keeps the same error in the local stream

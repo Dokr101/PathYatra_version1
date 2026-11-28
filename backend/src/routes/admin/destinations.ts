@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { prisma } from '../../lib/prisma.js'
 import { ApiError, asyncHandler, parseBody } from '../../lib/api-error.js'
-import { param } from '../../lib/params.js'
+import { z } from 'zod'
+import { filterParam, param } from '../../lib/params.js'
 import {
   listMeta,
   pagination,
@@ -14,6 +15,9 @@ import { destinationSchema } from '../../schemas/admin.js'
 import { getUserId } from '../../middleware/auth.js'
 
 export const adminDestinationsRouter = Router()
+
+const CONTENT_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const
+const contentStatusSchema = z.enum(CONTENT_STATUSES)
 
 const adminInclude = {
   category: true,
@@ -33,7 +37,12 @@ adminDestinationsRouter.get(
   asyncHandler(async (req, res) => {
     const page = pagination(req)
     const q = searchTerm(req)
-    const status = queryString(req, 'status')
+    const status = filterParam(
+      contentStatusSchema,
+      queryString(req, 'status'),
+      'content status',
+      CONTENT_STATUSES,
+    )
     const categoryId = queryString(req, 'categoryId')
     const province = queryString(req, 'province')
     const sort = queryString(req, 'sort') || 'updatedAt'
@@ -50,7 +59,7 @@ adminDestinationsRouter.get(
             ],
           }
         : {}),
-      ...(status ? { status: status as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' } : {}),
+      ...(status ? { status } : {}),
       ...(categoryId ? { categoryId } : {}),
       ...(province ? { province } : {}),
     }

@@ -2,17 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Layers, Scale, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { CATEGORY_MAP, getDestination } from '../data/destinations'
+import { CATEGORY_MAP } from '../data/taxonomy'
+import { usePublicDestinations } from '../lib/publicDestinations'
 import { costPerDayLabel, monthsLabel, npr, stayLabel } from '../lib/format'
 import { Modal, Pill } from './ui'
 import { DestinationImage } from './DestinationImage'
 
 export function CompareTray() {
   const { compare, toggleCompare, clearCompare } = useApp()
+  const { destinations } = usePublicDestinations()
   const [open, setOpen] = useState(false)
   const trayRef = useRef<HTMLDivElement>(null)
   const [trayHeight, setTrayHeight] = useState(0)
-  const selected = compare.map(getDestination).filter(Boolean)
+  const selected = compare
+    .map((slug) => destinations.find((d) => d.slug === slug))
+    .filter(Boolean)
   const items = selected as NonNullable<(typeof selected)[number]>[]
 
   // Track the tray's height so page content can be kept clear of it.

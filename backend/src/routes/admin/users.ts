@@ -1,7 +1,8 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { prisma } from '../../lib/prisma.js'
 import { ApiError, asyncHandler, parseBody } from '../../lib/api-error.js'
-import { param } from '../../lib/params.js'
+import { filterParam, param } from '../../lib/params.js'
 import { userRoleSchema, userStatusSchema } from '../../schemas/admin.js'
 import {
   listMeta,
@@ -13,6 +14,9 @@ import {
 import { getUserId } from '../../middleware/auth.js'
 
 export const adminUsersRouter = Router()
+
+const USER_ROLES = ['USER', 'ADMIN', 'SUPER_ADMIN'] as const
+const userRoleFilterSchema = z.enum(USER_ROLES)
 
 const safeUser = {
   id: true,
@@ -34,14 +38,14 @@ adminUsersRouter.get(
   asyncHandler(async (req, res) => {
     const page = pagination(req)
     const q = searchTerm(req)
-    const role = queryString(req, 'role')
+    const role = filterParam(userRoleFilterSchema, queryString(req, 'role'), 'role', USER_ROLES)
     const active = queryString(req, 'isActive')
 
     const where = {
       ...(q
         ? { OR: [{ fullName: { contains: q } }, { email: { contains: q } }] }
         : {}),
-      ...(role ? { role: role as 'USER' | 'ADMIN' | 'SUPER_ADMIN' } : {}),
+      ...(role ? { role } : {}),
       ...(active === 'true' ? { isActive: true } : active === 'false' ? { isActive: false } : {}),
     }
 

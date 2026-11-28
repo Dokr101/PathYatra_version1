@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
-import { getDestination } from '../data/destinations'
+import { useDestinationBySlug } from '../lib/publicDestinations'
 import { ORIGINS } from '../data/taxonomy'
 import { resolveOrigin } from '../lib/geolocation'
 import { ADVISORIES } from '../data/content'
@@ -48,7 +48,7 @@ export function ItineraryPage() {
   const navigate = useNavigate()
   const { trips, updateTrip, deleteTrip, setTripStatus, notify, user, openAuth } = useApp()
   const trip = trips.find((item) => item.id === id)
-  const destination = trip ? getDestination(trip.destinationSlug) : undefined
+  const destination = useDestinationBySlug(trip?.destinationSlug)
   const origin = (trip ? resolveOrigin(trip.originId, trip.originLabel, trip.originLat, trip.originLng) : undefined) ?? ORIGINS[0]
 
   const [tab, setTab] = useState<Tab>('itinerary')

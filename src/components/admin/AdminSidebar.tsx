@@ -17,7 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import logoMark from '../../assets/logo-mark.png'
-import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
 import { cx } from '../../lib/adminFormat'
 import { Modal } from '../ui'
 
@@ -49,7 +49,7 @@ export function AdminSidebar({
   onToggle: () => void
   onHoverChange: (hovered: boolean) => void
 }) {
-  const { user, signOut } = useApp()
+  const { user, signOut } = useAuth()
   const navigate = useNavigate()
   const [hovered, setHovered] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)

@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { prisma } from '../../lib/prisma.js'
 import { ApiError, asyncHandler, parseBody } from '../../lib/api-error.js'
-import { param } from '../../lib/params.js'
+import { z } from 'zod'
+import { filterParam, param } from '../../lib/params.js'
 import { activitySchema } from '../../schemas/admin.js'
 import {
   listMeta,
@@ -14,6 +15,11 @@ import { getUserId } from '../../middleware/auth.js'
 
 export const adminActivitiesRouter = Router()
 
+const ACTIVITY_TYPES = ['ACTIVITY', 'ATTRACTION'] as const
+const CONTENT_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const
+const activityTypeSchema = z.enum(ACTIVITY_TYPES)
+const contentStatusSchema = z.enum(CONTENT_STATUSES)
+
 const include = {
   destination: { select: { id: true, name: true, slug: true } },
 }
@@ -24,14 +30,19 @@ adminActivitiesRouter.get(
     const page = pagination(req)
     const q = searchTerm(req)
     const destinationId = queryString(req, 'destinationId')
-    const type = queryString(req, 'type')
-    const status = queryString(req, 'status')
+    const type = filterParam(activityTypeSchema, queryString(req, 'type'), 'activity type', ACTIVITY_TYPES)
+    const status = filterParam(
+      contentStatusSchema,
+      queryString(req, 'status'),
+      'content status',
+      CONTENT_STATUSES,
+    )
 
     const where = {
       ...(q ? { name: { contains: q } } : {}),
       ...(destinationId ? { destinationId } : {}),
-      ...(type ? { type: type as 'ACTIVITY' | 'ATTRACTION' } : {}),
-      ...(status ? { status: status as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' } : {}),
+      ...(type ? { type } : {}),
+      ...(status ? { status } : {}),
     }
 
     const [items, total] = await Promise.all([

@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { prisma } from '../../lib/prisma.js'
 import { ApiError, asyncHandler, parseBody } from '../../lib/api-error.js'
-import { param } from '../../lib/params.js'
+import { z } from 'zod'
+import { filterParam, param } from '../../lib/params.js'
 import { travelInfoSchema } from '../../schemas/admin.js'
 import {
   listMeta,
@@ -14,6 +15,11 @@ import { getUserId } from '../../middleware/auth.js'
 
 export const adminTravelInfoRouter = Router()
 
+const CONTENT_STATUSES = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const
+const STATUS_LABELS = ['VERIFIED', 'ESTIMATE', 'GENERAL_GUIDANCE'] as const
+const contentStatusSchema = z.enum(CONTENT_STATUSES)
+const statusLabelSchema = z.enum(STATUS_LABELS)
+
 const include = {
   destination: { select: { id: true, name: true, slug: true } },
 }
@@ -24,16 +30,24 @@ adminTravelInfoRouter.get(
     const page = pagination(req)
     const q = searchTerm(req)
     const destinationId = queryString(req, 'destinationId')
-    const status = queryString(req, 'status')
-    const statusLabel = queryString(req, 'statusLabel')
+    const status = filterParam(
+      contentStatusSchema,
+      queryString(req, 'status'),
+      'content status',
+      CONTENT_STATUSES,
+    )
+    const statusLabel = filterParam(
+      statusLabelSchema,
+      queryString(req, 'statusLabel'),
+      'source label',
+      STATUS_LABELS,
+    )
 
     const where = {
       ...(q ? { OR: [{ title: { contains: q } }, { content: { contains: q } }] } : {}),
       ...(destinationId ? { destinationId } : {}),
-      ...(status ? { status: status as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' } : {}),
-      ...(statusLabel
-        ? { statusLabel: statusLabel as 'VERIFIED' | 'ESTIMATE' | 'GENERAL_GUIDANCE' }
-        : {}),
+      ...(status ? { status } : {}),
+      ...(statusLabel ? { statusLabel } : {}),
     }
 
     const [items, total] = await Promise.all([

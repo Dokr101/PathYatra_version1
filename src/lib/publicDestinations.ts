@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Category, Difficulty, Destination, SceneKind } from '../types'
-import { DESTINATION_MAP, DESTINATIONS } from '../data/destinations'
+import { CATEGORY_MAP } from '../data/taxonomy'
 import { apiRequest, isAbortError } from './api'
 
 interface ApiTravelInfo {
@@ -101,55 +101,125 @@ function hashSeed(slug: string): number {
   return hash
 }
 
+const MONTH_NAMES: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+}
+
+export function parseBestMonths(bestSeason: string | null | undefined): number[] {
+  if (!bestSeason) return []
+  const lower = bestSeason.toLowerCase()
+  if (lower.includes('all year') || lower.includes('year-round') || lower.includes('year round')) {
+    return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  }
+  const months = new Set<number>()
+  for (const part of lower.split(/[,;&]+/)) {
+    const tokens = part
+      .split(/[–—-]+|\bto\b/)
+      .map((t) => MONTH_NAMES[t.trim().replace(/[^a-z]/g, '')])
+      .filter((n): n is number => typeof n === 'number')
+    if (tokens.length === 1) {
+      months.add(tokens[0])
+    } else if (tokens.length >= 2) {
+      let cur = tokens[0]
+      const end = tokens[1]
+      for (let i = 0; i < 12; i += 1) {
+        months.add(cur)
+        if (cur === end) break
+        cur = (cur % 12) + 1
+      }
+    }
+  }
+  return Array.from(months).sort((a, b) => a - b)
+}
+
+/** Concise 3-destination showcase used on the landing page to avoid grid clutter. */
+export const FEATURED_SLUGS = ['pokhara', 'upper-mustang', 'rara-lake']
+
+export const POPULAR_SLUGS = [
+  'everest-base-camp',
+  'pokhara',
+  'kathmandu-heritage',
+  'chitwan',
+  'annapurna-circuit',
+  'lumbini',
+  'rara-lake',
+  'bhaktapur',
+]
+
+export function searchDestinationsFromList(destinations: Destination[], query: string): Destination[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return destinations
+  return destinations.filter((d) => {
+    const haystack = [
+      d.name,
+      d.district,
+      d.province,
+      d.tagline,
+      d.summary,
+      CATEGORY_MAP[d.category]?.label ?? '',
+      ...d.activities,
+      ...d.highlights,
+    ]
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(q)
+  })
+}
+
+export function destinationsInSeasonFromList(destinations: Destination[], month: number): Destination[] {
+  return destinations.filter((d) => d.bestMonths.includes(month))
+}
+
 /**
- * Maps an API destination onto the richer local editorial shape. Content the
- * admin has filled in wins; otherwise the bundled editorial copy is kept, so
- * publishing a new destination still produces a complete page.
+ * Maps an API destination onto the frontend Destination shape.
  *
- * A destination with no editorial entry and no admin input keeps its unknown
- * fields undefined (cost, coordinates, suggested stay, season) rather than
- * inheriting invented defaults — a price, a pin off the coast of Ghana or a
- * made-up season is worse than an explicit gap in the UI.
+ * A destination with missing optional fields keeps them undefined (cost,
+ * coordinates, suggested stay, season) rather than inventing defaults.
  */
 export function toDestination(api: ApiDestination): Destination {
-  const base = DESTINATION_MAP[api.slug]
   const category = categoryFromSlug(api.category.slug)
-  const scene = base?.scene ?? { ...SCENES[category], seed: hashSeed(api.slug) }
-  const minDays = api.recommendedDurationDays ?? base?.minDays
-  const maxDays =
-    minDays === undefined ? base?.maxDays : Math.max(minDays, base?.maxDays ?? minDays + 1)
+  const scene = { ...SCENES[category], seed: hashSeed(api.slug) }
+  const minDays = api.recommendedDurationDays ?? undefined
+  const maxDays = minDays === undefined ? undefined : minDays + 1
   const uploaded = api.images.find((image) => image.isCover)?.url ?? null
 
   return {
-    hiddenGem: base?.hiddenGem ?? false,
-    enRoute: base?.enRoute ?? [],
-    nearby: base?.nearby ?? [],
-    history: base?.history ?? '',
-    permit: base?.permit,
-    altitude: base?.altitude,
-    bestMonths: base?.bestMonths ?? [],
+    hiddenGem: false,
+    enRoute: [],
+    nearby: [],
+    history: '',
+    permit: undefined,
+    altitude: undefined,
+    bestMonths: parseBestMonths(api.bestSeason),
     name: api.name,
     slug: api.slug,
-    province: api.province ?? base?.province ?? '',
-    district: api.district ?? base?.district ?? '',
+    province: api.province ?? '',
+    district: api.district ?? '',
     category,
-    tagline: api.shortDescription ?? base?.tagline ?? '',
-    summary: api.shortDescription ?? base?.summary ?? '',
-    overview: paragraphs(api.overview).length > 0 ? paragraphs(api.overview) : (base?.overview ?? []),
-    highlights: lines(api.highlights).length > 0 ? lines(api.highlights) : (base?.highlights ?? []),
-    activities:
-      api.activities.length > 0 ? api.activities.map((activity) => activity.name) : (base?.activities ?? []),
-    food: lines(api.localFood).length > 0 ? lines(api.localFood) : (base?.food ?? []),
-    essentials:
-      lines(api.travelEssentials).length > 0
-        ? lines(api.travelEssentials)
-        : (base?.essentials ?? []),
+    tagline: api.shortDescription ?? '',
+    summary: api.shortDescription ?? '',
+    overview: paragraphs(api.overview),
+    highlights: lines(api.highlights),
+    activities: api.activities.map((activity) => activity.name),
+    food: lines(api.localFood),
+    essentials: lines(api.travelEssentials),
     difficulty: difficulty(api.difficultyLevel),
     minDays,
     maxDays,
-    costPerDay: api.costPerPersonPerDay ?? base?.costPerDay,
-    lat: api.latitude ?? base?.lat,
-    lng: api.longitude ?? base?.lng,
+    costPerDay: api.costPerPersonPerDay ?? undefined,
+    lat: api.latitude ?? undefined,
+    lng: api.longitude ?? undefined,
     scene,
     uploadedCoverUrl: uploaded,
     fallbackImageUrl: api.imagePath || api.coverImageUrl,
@@ -197,10 +267,14 @@ const MAX_CATALOGUE_PAGES = 5
 
 let cache: Destination[] | null = null
 let pending: Promise<Destination[]> | null = null
+/** Aborts a cache-level refetch (retry/clear), never an individual consumer. */
+let cacheController: AbortController | null = null
 
-async function fetchDestinations(signal?: AbortSignal): Promise<Destination[]> {
+async function fetchDestinations(): Promise<Destination[]> {
   if (cache) return cache
   if (!pending) {
+    cacheController = new AbortController()
+    const signal = cacheController.signal
     pending = (async () => {
       const first = await apiRequest<ApiDestinationPage>(
         `/destinations?page=1&pageSize=${CATALOGUE_PAGE_SIZE}`,
@@ -227,16 +301,16 @@ async function fetchDestinations(signal?: AbortSignal): Promise<Destination[]> {
 
 export function clearPublicDestinationsCache() {
   cache = null
+  cacheController?.abort()
+  cacheController = null
   pending = null
 }
 
 /**
- * Live published destinations from the API, with bundled editorial content
- * merged in. Falls back to the local list if the API is unreachable, so the
- * public site keeps working during API downtime.
+ * Live published destinations from the API.
  */
 export function usePublicDestinations() {
-  const [destinations, setDestinations] = useState<Destination[]>(() => cache ?? DESTINATIONS)
+  const [destinations, setDestinations] = useState<Destination[]>(() => cache ?? [])
   const [loading, setLoading] = useState(!cache)
   const [error, setError] = useState<string | null>(null)
   const [requestNumber, setRequestNumber] = useState(0)
@@ -255,8 +329,9 @@ export function usePublicDestinations() {
       return
     }
     let active = true
-    const controller = new AbortController()
-    fetchDestinations(controller.signal)
+    // The shared promise is not tied to this component: a quick unmount (or
+    // StrictMode's double mount) must not abort the catalogue for everyone else.
+    fetchDestinations()
       .then((items) => {
         if (active) {
           setDestinations(items)
@@ -276,9 +351,21 @@ export function usePublicDestinations() {
       })
     return () => {
       active = false
-      controller.abort()
     }
   }, [requestNumber])
 
   return { destinations, loading, error, retry }
+}
+
+/**
+ * One destination by slug from the merged live catalogue. Admin-created
+ * destinations exist only on the server, so pages must not resolve a trip's
+ * slug through the bundled list alone.
+ */
+export function useDestinationBySlug(slug?: string): Destination | undefined {
+  const { destinations } = usePublicDestinations()
+  return useMemo(
+    () => (slug ? destinations.find((item) => item.slug === slug) : undefined),
+    [destinations, slug],
+  )
 }

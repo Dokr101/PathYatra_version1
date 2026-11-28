@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight, Compass, MapPin, Sparkles } from 'lucide-react'
 import type { Category } from '../types'
 import { CATEGORIES, MONTHS } from '../data/taxonomy'
-import { DESTINATIONS, destinationsInSeason } from '../data/destinations'
+import { destinationsInSeasonFromList, usePublicDestinations } from '../lib/publicDestinations'
 import { MapView } from '../components/MapViewLazy'
 import { CATEGORY_COLOR } from '../lib/mapColors'
 import { DestinationImage } from '../components/DestinationImage'
@@ -11,16 +11,17 @@ import { Pill } from '../components/ui'
 import { cx, monthsLabel, NOT_PRICED, nprShort } from '../lib/format'
 
 export function MapPage() {
+  const { destinations } = usePublicDestinations()
   const [category, setCategory] = useState<Category | 'all'>('all')
   const [seasonOnly, setSeasonOnly] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const month = new Date().getMonth() + 1
 
   const filtered = useMemo(() => {
-    let list = seasonOnly ? destinationsInSeason(month) : DESTINATIONS
+    let list = seasonOnly ? destinationsInSeasonFromList(destinations, month) : destinations
     if (category !== 'all') list = list.filter((destination) => destination.category === category)
     return list
-  }, [category, month, seasonOnly])
+  }, [category, destinations, month, seasonOnly])
 
   // A filter change can drop the selected row; the map should not highlight
   // something the list no longer shows.
@@ -50,7 +51,7 @@ export function MapPage() {
               category === 'all' ? 'border-pine bg-pine text-paper' : 'border-line text-ink-soft hover:border-pine-3',
             )}
           >
-            All {DESTINATIONS.length}
+            All {destinations.length}
           </button>
           {CATEGORIES.map((item) => (
             <button
@@ -106,7 +107,7 @@ export function MapPage() {
           <div className="border-b border-line px-4 py-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-mute">On this map</p>
             <p className="mt-0.5 text-xs text-ink-soft">
-              {filtered.length} of {DESTINATIONS.length} destinations
+              {filtered.length} of {destinations.length} destinations
             </p>
           </div>
           <div className="no-scrollbar flex-1 space-y-1 overflow-y-auto p-2">
